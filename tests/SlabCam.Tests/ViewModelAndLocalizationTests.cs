@@ -1,0 +1,196 @@
+using System.Text.RegularExpressions;
+using SlabCam.App.Services;
+using SlabCam.App.ViewModels;
+using SlabCam.Core.Discovery;
+using SlabCam.Core.Effects;
+using SlabCam.Core.Models;
+using SlabCam.Core.Sinks;
+using SlabCam.Effects;
+using Xunit;
+
+namespace SlabCam.Tests;
+
+public sealed partial class ViewModelAndLocalizationTests
+{
+    private sealed class FakeDiscoveryService : IAdbDiscoveryService
+    {
+        public Task<string> GetScrcpyVersionAsync(CancellationToken ct = default) => Task.FromResult("5.0.1");
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeviceInfo>>([]);
+        public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CameraInfo>>([]);
+    }
+
+    private sealed class FakeVirtualCameraSetup : IVirtualCameraSetup
+    {
+        public string FindVirtualDevice() => "/dev/video2";
+        public Task<(bool Success, string DevicePath, string? Error)> EnsureVirtualDeviceAsync(CancellationToken ct = default) =>
+            Task.FromResult((true, "/dev/video2", (string?)null));
+    }
+
+    private sealed class NullSink : IVideoSink
+    {
+        public bool IsOpen { get; private set; }
+        public string DevicePath { get; private set; } = string.Empty;
+        public bool Open(string devicePath, int width, int height, double fps, out string? error)
+        {
+            error = null;
+            IsOpen = true;
+            DevicePath = devicePath;
+            return true;
+        }
+        public bool WriteFrame(ReadOnlySpan<byte> yuv420) => true;
+        public void Close() => IsOpen = false;
+        public void Dispose() => Close();
+    }
+
+    [GeneratedRegex(@"_loc(?:\.Format)?\[?\(?""([^""]+)""")]
+    private static partial Regex CSharpLocRegex();
+
+    [GeneratedRegex(@"%L?[1-9][0-9]?")]
+    private static partial Regex PlaceholderRegex();
+
+    [Fact]
+    public void ViewModelPresetsZoomStabilityCropAndSpinGuard()
+    {
+        Assert.Equal(4, VideoPresets.AutoBitrateMbps("480p"));
+        Assert.Equal(16, VideoPresets.AutoBitrateMbps("1080p"));
+        Assert.Equal(40, VideoPresets.AutoBitrateMbps("max"));
+        Assert.Equal(1920, VideoPresets.PresetMaxSize("1080p", "16:9"));
+        Assert.Equal(1080, VideoPresets.PresetMaxSize("1080p", "1:1"));
+        Assert.Equal(1440, VideoPresets.PresetMaxSize("1080p", "native"));
+        Assert.Equal(0, VideoPresets.PresetMaxSize("max", "16:9"));
+
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        vm.SetZoom(100.0);
+        Assert.Equal(vm.ZoomMax, vm.Zoom, 3);
+        vm.SetZoom(0.01);
+        Assert.Equal(vm.ZoomMin, vm.Zoom, 3);
+
+        vm.SetCrop(0.25, 0.25, 0.5, 0.5);
+        Assert.True(vm.CropActive);
+        vm.ResetCrop();
+        Assert.False(vm.CropActive);
+
+        vm.SetZoom(0.6);
+        vm.BitrateMbps = 24;
+        Assert.Equal(24, vm.BitrateMbps);
+        Assert.Equal(0.6, vm.Zoom, 3);
+        Assert.False(vm.CropActive);
+
+        // Spin command stays disabled when not streaming, and CropOverlay obeys HasFrame & !IsSpinning.
+        Assert.False(vm.SpinThatShitCommand.CanExecute(null));
+        Assert.False(vm.ShowCropOverlay);
+        vm.IsStreaming = true;
+        Assert.False(vm.ShowCropOverlay);
+        vm.HasFrame = true;
+        Assert.True(vm.ShowCropOverlay);
+        Assert.True(vm.SpinThatShitCommand.CanExecute(null));
+        vm.SpinThatShitCommand.Execute(null);
+        Assert.True(vm.IsSpinning);
+        Assert.False(vm.ShowCropOverlay);
+        Assert.False(vm.SpinThatShitCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void ThemeTomlParserSupportsAliasesAndLightMode()
+    {
+        string temp = Path.Combine(Path.GetTempPath(), "slabcam-theme-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(temp);
+            string colorsPath = Path.Combine(temp, "colors.toml");
+            File.WriteAllText(colorsPath, """
+                mode = "light"
+                theme_type = "dark"
+                accent = "#112233"
+                bg = #fafafa # paper
+                foreground = '#202020'
+                color1 = "#aa0000"
+                """);
+
+            ThemePalette p = OmarchyThemeService.ReadThemeColors(colorsPath, radius: 6);
+            Assert.Equal(Avalonia.Media.Color.Parse("#112233"), p.Accent);
+            Assert.Equal(Avalonia.Media.Colors.White, p.AccentForeground);
+            Assert.Equal(Avalonia.Media.Color.Parse("#fafafa"), p.Background);
+            Assert.Equal(Avalonia.Media.Color.Parse("#202020"), p.Foreground);
+            Assert.Equal(Avalonia.Media.Color.Parse("#aa0000"), p.Red);
+            Assert.True(p.IsLight);
+            Assert.Equal(6, p.Radius);
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EmbeddedCatalogsMatchSourcesAndDanishParity()
+    {
+        IReadOnlyDictionary<string, string> en = LocalizationService.LoadEmbeddedCatalog("en");
+        IReadOnlyDictionary<string, string> da = LocalizationService.LoadEmbeddedCatalog("da");
+
+        Assert.NotEmpty(en);
+        Assert.Equal(en.Count, da.Count);
+
+        foreach (KeyValuePair<string, string> kv in en)
+        {
+            Assert.Equal(kv.Key, kv.Value);
+            Assert.True(da.TryGetValue(kv.Key, out string? translated) && !string.IsNullOrWhiteSpace(translated),
+                $"Missing Danish translation for '{kv.Key}'");
+
+            string[] enPlaceholders = PlaceholderRegex().Matches(kv.Key).Select(m => m.Value).Order().ToArray();
+            string[] daPlaceholders = PlaceholderRegex().Matches(translated).Select(m => m.Value).Order().ToArray();
+            Assert.Equal(enPlaceholders, daPlaceholders);
+        }
+
+        string appDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam.App"));
+        if (Directory.Exists(appDir))
+        {
+            HashSet<string> referencedKeys = new(StringComparer.Ordinal);
+            foreach (string file in Directory.GetFiles(appDir, "*.cs", SearchOption.AllDirectories))
+            {
+                string content = File.ReadAllText(file);
+                foreach (Match m in CSharpLocRegex().Matches(content))
+                    referencedKeys.Add(m.Groups[1].Value);
+            }
+
+            foreach (string key in referencedKeys)
+                Assert.True(en.ContainsKey(key), $"Missing key '{key}' from en.json");
+
+            // Also verify LocalizationService strongly-typed XAML properties resolve cleanly.
+            foreach (string propName in new[]
+            {
+                nameof(LocalizationService.AppTitle), nameof(LocalizationService.Cropped),
+                nameof(LocalizationService.Spinning), nameof(LocalizationService.Uw),
+                nameof(LocalizationService.Tele), nameof(LocalizationService.LockCropRatio),
+                nameof(LocalizationService.ResetCrop), nameof(LocalizationService.DeviceAndCamera),
+                nameof(LocalizationService.NoPhoneDetected), nameof(LocalizationService.Refresh),
+                nameof(LocalizationService.DefaultBack), nameof(LocalizationService.LiveControls),
+                nameof(LocalizationService.Instant), nameof(LocalizationService.Zoom),
+                nameof(LocalizationService.Torch), nameof(LocalizationService.Mirror),
+                nameof(LocalizationService.Flip180), nameof(LocalizationService.SpinThatShit),
+                nameof(LocalizationService.VideoOutput), nameof(LocalizationService.Orientation),
+                nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
+                nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),
+                nameof(LocalizationService.Resolution), nameof(LocalizationService.FrameRate),
+                nameof(LocalizationService.Bitrate), nameof(LocalizationService.Shortcuts),
+            })
+            {
+                using var loc = new LocalizationService("en");
+                string? val = typeof(LocalizationService).GetProperty(propName)?.GetValue(loc) as string;
+                Assert.False(string.IsNullOrEmpty(val), $"Empty LocalizationService.{propName}");
+                Assert.True(en.ContainsKey(val!), $"Property {propName} value '{val}' missing from en.json");
+            }
+        }
+    }
+}

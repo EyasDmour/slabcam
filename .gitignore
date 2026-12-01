@@ -1,0 +1,12 @@
+**/[Bb]in/
+**/[Oo]bj/
+!/bin/
+/bin/*
+!/bin/build
+!/bin/test
+!/bin/build-windows
+dist/
+.vs/
+*.user
+*.suo
+TestResults/

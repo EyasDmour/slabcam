@@ -1,0 +1,41 @@
+# SlabCam
+
+Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows (`OBS Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 10 / C# 14** and **Avalonia 12**.
+
+## Architecture
+
+- **`SlabCam.Core`** — UI-agnostic scrcpy-server ADB socket protocol, `ffmpeg` YUV420p decoding, zero-allocation `FrameProcessor`, `IVideoEffect` / `EffectPipeline`, and native `V4l2VideoSink` (Linux `ioctl`) + `ObsVirtualCamSink` (Windows shared memory).
+- **`SlabCam.Effects`** — Self-contained video effect modules cleanly decoupled from streaming/UI, including **`SpinThatShitEffect`** (pure 2D ray-plane planar homography + Lambertian LUT shading emulating a 3D spinning camera plane).
+- **`SlabCam.App`** — Avalonia 12 + `CommunityToolkit.Mvvm` desktop GUI with compiled bindings, live optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, live Omarchy theme & Hyprland rounding sync, and JSON i18n (`en`, `da`).
+- **`SlabCam.Tests`** — xUnit unit tests covering frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, ViewModel behavior, theming, and localization parity.
+
+## Requirements
+
+- **.NET 10 SDK** (for building from source)
+- Runtime tools on `PATH` (or bundled in `tools/` for Windows): `adb`, `scrcpy` (for `--list-cameras` + `scrcpy-server`), `ffmpeg`
+- **Linux:** `v4l2loopback` kernel module
+- **Windows:** OBS Studio 26+ installed once (registers `OBS Virtual Camera`; OBS does not need to be open)
+
+## Build & Run
+
+```bash
+./bin/test                 # Build Release & run all xUnit tests
+dotnet run --project src/SlabCam.App -c Release
+./bin/build-windows        # Cross-build portable win-x64 zip directly from Linux
+```
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `Space` | Start or stop webcam |
+| `P` | Toggle portrait or landscape |
+| `M` | Toggle horizontal mirror |
+| `U` | Toggle 180° flip |
+| `T` | Toggle camera torch |
+| `+` / `-` | Zoom in or out |
+| `R` | Reset visual crop |
+| `S` | **Spin That Shit** (3D tumble effect) |
+| `F5` | Refresh ADB devices |
+| `?` | Toggle shortcuts overlay |
+| `Q` | Quit |

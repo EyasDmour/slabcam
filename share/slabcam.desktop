@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=SlabCam
+Comment=Turn your Android phone into a webcam with live zoom, crop, and effects
+Exec=slabcam
+Icon=slabcam
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;
+Keywords=webcam;camera;android;adb;scrcpy;

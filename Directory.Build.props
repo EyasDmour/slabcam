@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+    <UseAppHost Condition="'$(RuntimeIdentifier)' == '' and !Exists('/usr/share/dotnet/packs/Microsoft.NETCore.App.Host.arch-x64/10.0.14')">false</UseAppHost>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

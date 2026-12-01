@@ -1,0 +1,70 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SlabCam.App.App">
+    <Application.Resources>
+        <Color x:Key="ThemeAccentColor">#FFD60A</Color>
+        <SolidColorBrush x:Key="ThemeAccentBrush" Color="#FFD60A" />
+        <SolidColorBrush x:Key="ThemeAccentForegroundBrush" Color="#000000" />
+        <SolidColorBrush x:Key="ThemeBackgroundBrush" Color="#0e0e10" />
+        <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#141418" />
+        <SolidColorBrush x:Key="ThemeForegroundBrush" Color="#e6e6e9" />
+        <SolidColorBrush x:Key="ThemeMutedBrush" Color="#8f8fa0" />
+        <SolidColorBrush x:Key="ThemeSelectionBrush" Color="#3a3a40" />
+        <SolidColorBrush x:Key="ThemeRedBrush" Color="#f7768e" />
+        <SolidColorBrush x:Key="ThemeGreenBrush" Color="#9ece6a" />
+        <CornerRadius x:Key="ThemeCornerRadius">4</CornerRadius>
+        <CornerRadius x:Key="ThemeBadgeCornerRadius">4</CornerRadius>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <Style Selector="Button.slab">
+            <Setter Property="CornerRadius" Value="{DynamicResource ThemeCornerRadius}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeForegroundBrush}" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Button.slab.primary">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.slab.primary /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.slab.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.92" />
+        </Style>
+        <Style Selector="Button.slab.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.82" />
+        </Style>
+
+        <Style Selector="Button.slab.active">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.slab.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.slab.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeAccentForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.92" />
+        </Style>
+
+        <Style Selector="ComboBox.slab">
+            <Setter Property="CornerRadius" Value="{DynamicResource ThemeCornerRadius}" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+    </Application.Styles>
+</Application>

@@ -1,0 +1,682 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+using SlabCam.Core.Effects;
+using SlabCam.Core.Models;
+using SlabCam.Core.Platform;
+using SlabCam.Core.Processing;
+using SlabCam.Core.Sinks;
+
+namespace SlabCam.Core.Streaming;
+
+public delegate void PreviewFrameHandler(ReadOnlySpan<byte> bgraPixels, FrameDimensions dimensions);
+
+public sealed partial class StreamSession : IAsyncDisposable
+{
+    private readonly record struct ControlCommand(byte[] Payload);
+
+    [GeneratedRegex(@"Set camera zoom:\s*([0-9]+(?:\.[0-9]+)?)")]
+    private static partial Regex ServerZoomRegex();
+
+    private readonly EffectPipeline _pipeline;
+    private readonly FrameProcessor _previewConverter = new();
+    private readonly IVideoSink _videoSink;
+    private readonly object _transformLock = new();
+
+    private FrameTransform _transform = FrameTransform.Identity;
+    private CancellationTokenSource? _cts;
+    private Task? _runTask;
+    private Channel<ControlCommand>? _controlChannel;
+
+    private string? _adbBin;
+    private string? _activeSerial;
+    private int _forwardPort;
+    private double _currentZoom = 1.0;
+    private long _targetZoomStep;
+    private int _pendingZoomEchoes;
+    private bool _atZoomMin;
+    private bool _atZoomMax;
+    private double _zoomMin = 0.6;
+    private double _zoomMax = 30.0;
+
+    private byte[] _rawAccum = [];
+    private byte[] _previewBgra = [];
+
+    public StreamSession(EffectPipeline pipeline, IVideoSink? sink = null)
+    {
+        _pipeline = pipeline;
+        _videoSink = sink ?? VideoSinkFactory.CreatePlatformSink();
+    }
+
+    public event Action<FrameDimensions>? StreamStarted;
+    public event Action? StreamStopped;
+    public event Action<string>? StreamError;
+    public event Action<double>? LiveFpsChanged;
+    public event Action<double>? ZoomSynced;
+    public event PreviewFrameHandler? PreviewFrameReady;
+
+    public bool IsRunning => _runTask is { IsCompleted: false };
+
+    public void UpdateLiveTransform(FrameTransform transform)
+    {
+        lock (_transformLock)
+        {
+            _transform = transform;
+        }
+    }
+
+    public void Start(StreamConfig config)
+    {
+        if (IsRunning)
+            throw new InvalidOperationException("StreamSession is already running.");
+
+        _cts = new CancellationTokenSource();
+        _controlChannel = Channel.CreateUnbounded<ControlCommand>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false,
+        });
+
+        _zoomMin = Math.Max(0.1, config.ZoomMin);
+        _zoomMax = Math.Max(_zoomMin, config.ZoomMax);
+        double clamped = Math.Clamp(config.InitialZoom, _zoomMin, _zoomMax);
+        _currentZoom = clamped;
+        _targetZoomStep = ZoomToStep(clamped);
+        Interlocked.Exchange(ref _pendingZoomEchoes, 0);
+        _atZoomMin = clamped <= _zoomMin + 0.005;
+        _atZoomMax = clamped >= _zoomMax - 0.005;
+
+        _runTask = Task.Run(() => RunAsync(config, _cts.Token));
+    }
+
+    public async Task StopAsync()
+    {
+        if (_cts is null)
+            return;
+
+        await _cts.CancelAsync().ConfigureAwait(false);
+        _controlChannel?.Writer.TryComplete();
+
+        if (_runTask is not null)
+        {
+            try
+            {
+                await _runTask.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected on clean shutdown.
+            }
+            catch
+            {
+                // RunAsync surfaces unexpected errors via StreamError.
+            }
+        }
+
+        _cts.Dispose();
+        _cts = null;
+        _runTask = null;
+        _controlChannel = null;
+    }
+
+    public void SetTargetZoom(double targetZoom)
+    {
+        if (_controlChannel is null || _cts is null || _cts.IsCancellationRequested)
+            return;
+
+        double target = Math.Clamp(targetZoom, _zoomMin, _zoomMax);
+        long dstStep = ZoomToStep(target);
+        long delta = dstStep - _targetZoomStep;
+
+        bool wantMin = target <= _zoomMin + 0.005;
+        bool wantMax = target >= _zoomMax - 0.005;
+        if (wantMin && !_atZoomMin)
+            delta -= 2;
+        else if (wantMax && !_atZoomMax)
+            delta += 2;
+
+        _atZoomMin = wantMin;
+        _atZoomMax = wantMax;
+
+        if (delta == 0)
+            return;
+
+        byte msgType = delta > 0 ? (byte)0x13 : (byte)0x14;
+        int count = (int)Math.Min(Math.Abs(delta), 128);
+        byte[] payload = new byte[count];
+        Array.Fill(payload, msgType);
+
+        _targetZoomStep = dstStep;
+        _currentZoom = target;
+        Interlocked.Add(ref _pendingZoomEchoes, count);
+        _controlChannel.Writer.TryWrite(new ControlCommand(payload));
+    }
+
+    public void SetTorch(bool enabled)
+    {
+        if (_controlChannel is null || _cts is null || _cts.IsCancellationRequested)
+            return;
+
+        byte[] payload = [0x12, enabled ? (byte)1 : (byte)0];
+        _controlChannel.Writer.TryWrite(new ControlCommand(payload));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _videoSink.Dispose();
+    }
+
+    private async Task RunAsync(StreamConfig config, CancellationToken ct)
+    {
+        Process? serverProc = null;
+        Process? ffmpegProc = null;
+        TcpClient? videoClient = null;
+        TcpClient? controlClient = null;
+        Task? controlWriterTask = null;
+        Task? serverReadTask = null;
+        Task? ffmpegErrTask = null;
+        string serverErrorTail = string.Empty;
+        bool forwardActive = false;
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(config.Serial))
+                throw new InvalidOperationException("No Android device selected.");
+
+            string serverJar = string.IsNullOrEmpty(config.ServerJarPath)
+                ? ToolPaths.FindScrcpyServerJar()
+                : config.ServerJarPath;
+            if (string.IsNullOrEmpty(serverJar) || !File.Exists(serverJar))
+                throw new FileNotFoundException("Missing scrcpy-server.");
+
+            string adbBin = ToolPaths.FindBundledTool("adb");
+            if (string.IsNullOrEmpty(adbBin))
+                throw new FileNotFoundException("Missing adb binary.");
+
+            string ffmpegBin = ToolPaths.FindBundledTool("ffmpeg");
+            if (string.IsNullOrEmpty(ffmpegBin))
+                throw new FileNotFoundException("Missing ffmpeg binary.");
+
+            _adbBin = adbBin;
+            _activeSerial = config.Serial;
+
+            await RunSimpleProcessAsync(
+                adbBin,
+                ["-s", config.Serial, "push", serverJar, "/data/local/tmp/scrcpy-server.jar"],
+                "adb push failed.",
+                ct).ConfigureAwait(false);
+
+            int port = PickFreeLoopbackPort();
+            string scid = $"{Random.Shared.Next() & 0x7FFFFFFF:x8}";
+
+            await RunSimpleProcessAsync(
+                adbBin,
+                ["-s", config.Serial, "forward", $"tcp:{port}", $"localabstract:scrcpy_{scid}"],
+                "adb forward failed.",
+                ct).ConfigureAwait(false);
+            _forwardPort = port;
+            forwardActive = true;
+
+            List<string> serverArgs =
+            [
+                "-s", config.Serial,
+                "shell",
+                "CLASSPATH=/data/local/tmp/scrcpy-server.jar",
+                "app_process",
+                "/",
+                "com.genymobile.scrcpy.Server",
+                config.ScrcpyVersion,
+                $"scid={scid}",
+                "log_level=info",
+                "video=true",
+                "audio=false",
+                "control=true",
+                "tunnel_forward=true",
+                "send_device_meta=false",
+                "send_frame_meta=true",
+                "send_stream_meta=true",
+                "send_dummy_byte=true",
+                "video_source=camera",
+                "video_codec=h264",
+                $"video_bit_rate={config.BitrateBps}",
+            ];
+
+            if (!string.IsNullOrEmpty(config.CameraId))
+                serverArgs.Add($"camera_id={config.CameraId}");
+            else
+                serverArgs.Add($"camera_facing={config.CameraFacing}");
+
+            if (config.AspectRatio != "native")
+                serverArgs.Add($"camera_ar={config.AspectRatio}");
+
+            int maxSize = VideoPresets.PresetMaxSize(config.ResolutionPreset, config.AspectRatio);
+            if (maxSize > 0)
+                serverArgs.Add($"max_size={maxSize}");
+
+            if (config.TargetFps > 0)
+            {
+                serverArgs.Add($"camera_fps={config.TargetFps}");
+                if (config.TargetFps > 60)
+                    serverArgs.Add("camera_high_speed=true");
+            }
+
+            if (config.CaptureOrientation != 0)
+                serverArgs.Add($"capture_orientation={config.CaptureOrientation}");
+
+            if (Math.Abs(config.InitialZoom - 1.0) > 0.005)
+                serverArgs.Add(string.Create(CultureInfo.InvariantCulture, $"camera_zoom={config.InitialZoom:F2}"));
+
+            if (config.InitialTorch)
+                serverArgs.Add("camera_torch=true");
+
+            ProcessStartInfo serverPsi = ToolPaths.CreateStartInfo(adbBin, serverArgs);
+            serverProc = Process.Start(serverPsi)
+                ?? throw new InvalidOperationException("Failed to start adb shell scrcpy-server.");
+
+            serverReadTask = Task.Run(async () =>
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    string? line = await serverProc.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
+                    if (line is null)
+                        break;
+
+                    Match m = ServerZoomRegex().Match(line);
+                    if (m.Success &&
+                        double.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out double z) &&
+                        z > 0.0)
+                    {
+                        if (DecrementIfPositive(ref _pendingZoomEchoes))
+                            continue;
+
+                        _currentZoom = z;
+                        _targetZoomStep = ZoomToStep(z);
+                        _atZoomMin = z <= _zoomMin + 0.005;
+                        _atZoomMax = z >= _zoomMax - 0.005;
+                        ZoomSynced?.Invoke(z);
+                    }
+
+                    if (line.Contains("ERROR:", StringComparison.Ordinal) ||
+                        line.Contains("Exception", StringComparison.Ordinal))
+                    {
+                        serverErrorTail = line.Trim();
+                    }
+                }
+            }, ct);
+
+            videoClient = await ConnectVideoAndReadDummyAsync(port, () => serverErrorTail, ct).ConfigureAwait(false);
+            NetworkStream videoStream = videoClient.GetStream();
+
+            controlClient = new TcpClient { NoDelay = true };
+            await controlClient.ConnectAsync(IPAddress.Loopback, port, ct).ConfigureAwait(false);
+            NetworkStream controlStream = controlClient.GetStream();
+            controlWriterTask = DrainControlChannelAsync(controlStream, _controlChannel!, ct);
+
+            byte[] headerBuf = new byte[12];
+            await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
+            if (!headerBuf.AsSpan(0, 4).SequenceEqual("h264"u8))
+                throw new InvalidOperationException("Unexpected scrcpy video codec header.");
+
+            FrameDimensions streamDims = default;
+            byte[] pktBuf = new byte[1024 * 1024];
+            Task? decodeTask = null;
+
+            while (!ct.IsCancellationRequested)
+            {
+                await ReadExactAsync(videoStream, headerBuf, ct).ConfigureAwait(false);
+                uint w0 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
+                uint w1 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(4, 4));
+                uint w2 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(8, 4));
+                bool isSession = (w0 & 0x80000000u) != 0;
+
+                if (isSession)
+                {
+                    int w = (int)w1;
+                    int h = (int)w2;
+                    if (w <= 0 || h <= 0 || w > 8192 || h > 8192)
+                        throw new InvalidOperationException($"Invalid camera session resolution: {w}x{h}");
+
+                    if (streamDims.Width != w || streamDims.Height != h || !_videoSink.IsOpen)
+                    {
+                        double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
+                        if (!_videoSink.Open(config.VirtualDevice, w, h, sinkFps, out string? sinkErr))
+                            throw new InvalidOperationException(sinkErr ?? "Failed to open virtual camera sink.");
+
+                        streamDims = new FrameDimensions(w, h);
+                        if (ffmpegProc is null)
+                        {
+                            ffmpegProc = StartFfmpegDecoder(ffmpegBin);
+                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, err => serverErrorTail = err, ct);
+                            decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, ct), ct);
+                        }
+
+                        StreamStarted?.Invoke(streamDims);
+                    }
+                }
+                else
+                {
+                    int pktSize = (int)w2;
+                    if (pktSize < 0 || pktSize > 32 * 1024 * 1024)
+                        throw new InvalidOperationException($"Corrupt video packet size ({pktSize} bytes).");
+
+                    if (pktSize > pktBuf.Length)
+                        pktBuf = new byte[pktSize];
+
+                    if (pktSize > 0)
+                    {
+                        await ReadExactAsync(videoStream, pktBuf.AsMemory(0, pktSize), ct).ConfigureAwait(false);
+                        if (ffmpegProc is { HasExited: false })
+                        {
+                            await ffmpegProc.StandardInput.BaseStream
+                                .WriteAsync(pktBuf.AsMemory(0, pktSize), ct)
+                                .ConfigureAwait(false);
+                            await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+                        }
+                    }
+                }
+            }
+
+            if (decodeTask is not null)
+                await decodeTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Clean cancellation via StopAsync.
+        }
+        catch (EndOfStreamException) when (!ct.IsCancellationRequested)
+        {
+            StreamError?.Invoke(string.IsNullOrEmpty(serverErrorTail)
+                ? "Phone camera stream disconnected."
+                : serverErrorTail);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            StreamError?.Invoke(string.IsNullOrEmpty(serverErrorTail) ? ex.Message : serverErrorTail);
+        }
+        finally
+        {
+            _pipeline.ResetAll();
+            controlClient?.Dispose();
+            videoClient?.Dispose();
+            KillProcess(ffmpegProc);
+            KillProcess(serverProc);
+
+            if (forwardActive && _forwardPort > 0 && !string.IsNullOrEmpty(_adbBin) && !string.IsNullOrEmpty(_activeSerial))
+            {
+                try
+                {
+                    ProcessStartInfo rmPsi = ToolPaths.CreateStartInfo(
+                        _adbBin, ["-s", _activeSerial, "forward", "--remove", $"tcp:{_forwardPort}"]);
+                    using Process? rm = Process.Start(rmPsi);
+                    rm?.WaitForExit(1000);
+                }
+                catch
+                {
+                    // Best-effort cleanup.
+                }
+            }
+
+            _videoSink.Close();
+
+            if (controlWriterTask is not null)
+                await controlWriterTask.ConfigureAwait(false);
+            if (serverReadTask is not null)
+            {
+                try { await serverReadTask.ConfigureAwait(false); } catch { }
+            }
+            if (ffmpegErrTask is not null)
+            {
+                try { await ffmpegErrTask.ConfigureAwait(false); } catch { }
+            }
+
+            StreamStopped?.Invoke();
+        }
+    }
+
+    private async Task ReadDecodedFramesAsync(Process ffmpegProc, FrameDimensions dims, CancellationToken ct)
+    {
+        int frameBytes = dims.Yuv420Length;
+        if (_rawAccum.Length < frameBytes * 2)
+            _rawAccum = new byte[frameBytes * 2];
+
+        int previewMaxBytes = 960 * 960 * 4;
+        if (_previewBgra.Length < previewMaxBytes)
+            _previewBgra = new byte[previewMaxBytes];
+
+        int buffered = 0;
+        long sessionStartTick = Stopwatch.GetTimestamp();
+        long fpsWindowStart = sessionStartTick;
+        long previewLastTick = 0;
+        int fpsFrames = 0;
+        Stream stdout = ffmpegProc.StandardOutput.BaseStream;
+
+        while (!ct.IsCancellationRequested)
+        {
+            if (buffered == _rawAccum.Length)
+                Array.Resize(ref _rawAccum, _rawAccum.Length * 2);
+
+            int read = await stdout.ReadAsync(_rawAccum.AsMemory(buffered), ct).ConfigureAwait(false);
+            if (read <= 0)
+                break;
+
+            buffered += read;
+            if (buffered < frameBytes)
+                continue;
+
+            // Keep only the newest complete frame if the decoder burst multiple frames.
+            int numFrames = buffered / frameBytes;
+            int latestOffset = (numFrames - 1) * frameBytes;
+            int remainder = buffered - numFrames * frameBytes;
+
+            FrameTransform tf;
+            lock (_transformLock)
+            {
+                tf = _transform;
+            }
+
+            TimeSpan timestamp = Stopwatch.GetElapsedTime(sessionStartTick);
+            ReadOnlySpan<byte> rawFrame = _rawAccum.AsSpan(latestOffset, frameBytes);
+            ReadOnlySpan<byte> processed = _pipeline.ProcessFrame(rawFrame, dims, tf, timestamp, out bool anyEffectApplied);
+
+            _videoSink.WriteFrame(processed);
+
+            fpsFrames += numFrames;
+            double fpsElapsedSec = Stopwatch.GetElapsedTime(fpsWindowStart).TotalSeconds;
+            if (fpsElapsedSec >= 1.0)
+            {
+                double fps = fpsFrames / fpsElapsedSec;
+                fpsFrames = 0;
+                fpsWindowStart = Stopwatch.GetTimestamp();
+                LiveFpsChanged?.Invoke(fps);
+            }
+
+            long nowTick = Stopwatch.GetTimestamp();
+            if (previewLastTick == 0 || Stopwatch.GetElapsedTime(previewLastTick, nowTick).TotalMilliseconds >= 30.0)
+            {
+                previewLastTick = nowTick;
+                ReadOnlySpan<byte> previewSrc = anyEffectApplied ? processed : rawFrame;
+                bool previewMirror = !anyEffectApplied && tf.Mirror;
+                bool previewFlip = !anyEffectApplied && tf.Flip180;
+                FrameDimensions previewSize = _previewConverter.Yuv420ToBgra32(
+                    previewSrc, dims, _previewBgra, previewMirror, previewFlip, 960);
+
+                if (previewSize.IsValid)
+                {
+                    int byteCount = previewSize.Width * previewSize.Height * 4;
+                    PreviewFrameReady?.Invoke(_previewBgra.AsSpan(0, byteCount), previewSize);
+                }
+            }
+
+            if (remainder > 0)
+                Buffer.BlockCopy(_rawAccum, numFrames * frameBytes, _rawAccum, 0, remainder);
+            buffered = remainder;
+        }
+    }
+
+    private static async Task DrainControlChannelAsync(NetworkStream stream, Channel<ControlCommand> channel, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (ControlCommand cmd in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                await stream.WriteAsync(cmd.Payload, ct).ConfigureAwait(false);
+                await stream.FlushAsync(ct).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Expected on socket shutdown/cancel.
+        }
+    }
+
+    private static Process StartFfmpegDecoder(string ffmpegBin)
+    {
+        ProcessStartInfo psi = ToolPaths.CreateStartInfo(
+            ffmpegBin,
+            [
+                "-hide_banner",
+                "-loglevel", "error",
+                "-flags", "low_delay",
+                "-f", "h264",
+                "-i", "pipe:0",
+                "-fps_mode", "passthrough",
+                "-f", "rawvideo",
+                "-pix_fmt", "yuv420p",
+                "-flush_packets", "1",
+                "pipe:1",
+            ]);
+        psi.RedirectStandardInput = true;
+        return Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start ffmpeg video decoder.");
+    }
+
+    private static async Task DrainFfmpegErrorsAsync(Process ffmpegProc, Action<string> onErrorLine, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                string? line = await ffmpegProc.StandardError.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line is null)
+                    break;
+                string trimmed = line.Trim();
+                if (trimmed.Length > 0)
+                    onErrorLine(trimmed);
+            }
+        }
+        catch
+        {
+            // Ignore shutdown read cancellation.
+        }
+    }
+
+    private static async Task<TcpClient> ConnectVideoAndReadDummyAsync(int port, Func<string> getErrorTail, CancellationToken ct)
+    {
+        long startTick = Stopwatch.GetTimestamp();
+        byte[] dummy = new byte[1];
+        while (!ct.IsCancellationRequested)
+        {
+            if (Stopwatch.GetElapsedTime(startTick).TotalMilliseconds > 5000)
+            {
+                string tail = getErrorTail();
+                throw new TimeoutException(string.IsNullOrEmpty(tail)
+                    ? "Timed out connecting to phone camera socket."
+                    : tail);
+            }
+
+            var client = new TcpClient();
+            try
+            {
+                await client.ConnectAsync(IPAddress.Loopback, port, ct).ConfigureAwait(false);
+                // adb forward accepts before Android's LocalServerSocket binds and EOFs immediately;
+                // retrying through the 1-byte dummy handshake handles this cleanly.
+                await ReadExactAsync(client.GetStream(), dummy, ct).ConfigureAwait(false);
+                return client;
+            }
+            catch (Exception ex) when (ex is SocketException or EndOfStreamException or IOException)
+            {
+                client.Dispose();
+                await Task.Delay(60, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+        }
+
+        throw new OperationCanceledException(ct);
+    }
+
+    private static async Task ReadExactAsync(Stream stream, Memory<byte> destination, CancellationToken ct)
+    {
+        int readTotal = 0;
+        while (readTotal < destination.Length)
+        {
+            int n = await stream.ReadAsync(destination[readTotal..], ct).ConfigureAwait(false);
+            if (n <= 0)
+                throw new EndOfStreamException();
+            readTotal += n;
+        }
+    }
+
+    private static async Task RunSimpleProcessAsync(string fileName, string[] args, string fallbackError, CancellationToken ct)
+    {
+        ProcessStartInfo psi = ToolPaths.CreateStartInfo(fileName, args);
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException(fallbackError);
+        Task<string> errTask = proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        string err = (await errTask.ConfigureAwait(false)).Trim();
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException(string.IsNullOrEmpty(err) ? fallbackError : err);
+    }
+
+    private static int PickFreeLoopbackPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static long ZoomToStep(double zoom) =>
+        (long)Math.Round(Math.Log(Math.Max(0.1, zoom)) / Math.Log(1.0625), MidpointRounding.AwayFromZero);
+
+    private static bool DecrementIfPositive(ref int location)
+    {
+        while (true)
+        {
+            int current = Volatile.Read(ref location);
+            if (current <= 0)
+                return false;
+            if (Interlocked.CompareExchange(ref location, current - 1, current) == current)
+                return true;
+        }
+    }
+
+    private static void KillProcess(Process? proc)
+    {
+        if (proc is null)
+            return;
+        try
+        {
+            if (!proc.HasExited)
+                proc.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // Ignore cleanup errors.
+        }
+        finally
+        {
+            proc.Dispose();
+        }
+    }
+}

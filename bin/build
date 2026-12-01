@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+dotnet build "$root/SlabCam.slnx" -c Release "$@"

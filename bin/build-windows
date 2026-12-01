@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cache_dir="/tmp/slabcam-win-cache"
+stage_dir="$root/dist/slabcam-win64"
+tools_dir="$stage_dir/tools"
+zip_path="$root/dist/slabcam-win64.zip"
+
+scrcpy_url="https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip"
+ffmpeg_url="https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+
+mkdir -p "$cache_dir"
+rm -rf "$stage_dir" "$zip_path"
+mkdir -p "$stage_dir" "$tools_dir"
+
+echo "==> Publishing self-contained SlabCam for win-x64..."
+dotnet publish "$root/src/SlabCam.App/SlabCam.App.csproj" \
+  -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -o "$stage_dir"
+
+echo "==> Bundling scrcpy v5.0.1 (adb + scrcpy-server) and ffmpeg.exe..."
+if [[ ! -f "$cache_dir/scrcpy-win64-v5.0.1.zip" ]]; then
+  if [[ -f "/tmp/phonecam-win-cache/scrcpy-win64-v5.0.1.zip" ]]; then
+    cp "/tmp/phonecam-win-cache/scrcpy-win64-v5.0.1.zip" "$cache_dir/scrcpy-win64-v5.0.1.zip"
+  else
+    curl -fL "$scrcpy_url" -o "$cache_dir/scrcpy-win64-v5.0.1.zip"
+  fi
+fi
+if [[ ! -f "$cache_dir/ffmpeg-win64.zip" ]]; then
+  if [[ -f "/tmp/phonecam-win-cache/ffmpeg-win64.zip" ]]; then
+    cp "/tmp/phonecam-win-cache/ffmpeg-win64.zip" "$cache_dir/ffmpeg-win64.zip"
+  else
+    curl -fL "$ffmpeg_url" -o "$cache_dir/ffmpeg-win64.zip"
+  fi
+fi
+
+unzip -q -j "$cache_dir/scrcpy-win64-v5.0.1.zip" "scrcpy-win64-v5.0.1/*" -d "$tools_dir"
+unzip -q -j "$cache_dir/ffmpeg-win64.zip" "*/bin/ffmpeg.exe" -d "$tools_dir"
+
+cat <<'EOF' >"$stage_dir/README-Windows.txt"
+SlabCam for Windows
+===================
+
+1. One-time Virtual Camera Setup:
+   Install OBS Studio 26 or newer (https://obsproject.com/) once so Windows
+   registers the "OBS Virtual Camera" DirectShow device.
+   (OBS Studio does NOT need to be open while using SlabCam — just make sure
+   OBS's own Virtual Camera is not active at the same time.)
+
+2. Phone Setup (Android 12+):
+   - Enable Developer Options -> USB debugging (or Wireless debugging).
+   - Connect via USB cable (or `tools\adb.exe connect <ip>:<port>`), unlock
+     the phone, and tap "Allow USB debugging".
+
+3. Run SlabCam:
+   Double-click `slabcam.exe` and click Start.
+   Select "OBS Virtual Camera" in Discord, Zoom, Google Meet, or Browser.
+
+Shortcuts:
+  Space   Start / stop stream
+  P       Toggle portrait / landscape
+  M       Toggle mirror
+  U       Toggle 180 flip
+  T       Toggle torch
+  + / -   Zoom in / out
+  R       Reset visual crop
+  S       Spin the camera view in 3D
+  F5      Refresh ADB devices
+  ?       Show shortcuts
+  Q       Quit
+EOF
+
+echo "==> Packaging $zip_path..."
+(cd "$root/dist" && zip -q -r "slabcam-win64.zip" "slabcam-win64")
+ls -lh "$zip_path"
