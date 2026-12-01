@@ -38,6 +38,7 @@ fi
 
 unzip -q -j "$cache_dir/scrcpy-win64-v5.0.1.zip" "scrcpy-win64-v5.0.1/*" -d "$tools_dir"
 unzip -q -j "$cache_dir/ffmpeg-win64.zip" "*/bin/ffmpeg.exe" -d "$tools_dir"
+cp "$root/THIRD-PARTY-NOTICES.md" "$stage_dir/THIRD-PARTY-NOTICES.md"
 
 cat <<'EOF' >"$stage_dir/README-Windows.txt"
 SlabCam for Windows
@@ -67,9 +68,14 @@ Shortcuts:
   + / -   Zoom in / out
   R       Reset visual crop
   S       Spin the camera view in 3D
+  O       Obamify (freeze frame & morph into Obama)
   F5      Refresh ADB devices
   ?       Show shortcuts
   Q       Quit
+
+Credits:
+  Obamify effect adapted from Spu7Nix/obamify (MIT License, Copyright (c) 2025 Spu7Nix)
+  https://github.com/Spu7Nix/obamify — see THIRD-PARTY-NOTICES.md for details.
 EOF
 
 echo "==> Packaging $zip_path..."

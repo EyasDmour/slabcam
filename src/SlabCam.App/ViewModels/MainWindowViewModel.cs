@@ -22,6 +22,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IVirtualCameraSetup _virtualSetup;
     private readonly EffectPipeline _pipeline;
     private readonly ITriggerableVideoEffect _spinEffect;
+    private readonly ITriggerableVideoEffect _obamifyEffect;
     private readonly StreamSession _session;
     private readonly LocalizationService _loc;
     private readonly Action<Action> _dispatch;
@@ -39,6 +40,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IVirtualCameraSetup virtualSetup,
         EffectPipeline pipeline,
         ITriggerableVideoEffect spinEffect,
+        ITriggerableVideoEffect obamifyEffect,
         LocalizationService loc,
         IVideoSink? sink = null,
         Action<Action>? dispatchToUi = null,
@@ -48,6 +50,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _virtualSetup = virtualSetup;
         _pipeline = pipeline;
         _spinEffect = spinEffect;
+        _obamifyEffect = obamifyEffect;
         _loc = loc;
         _dispatch = dispatchToUi ?? (static a => a());
         _autoProbe = autoProbe;
@@ -69,7 +72,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 _dispatch(() => HasFrame = true);
         };
 
-        _pipeline.ActiveStateChanged += active => _dispatch(() => IsSpinning = active);
+        _spinEffect.ActiveChanged += active => _dispatch(() => IsSpinning = active);
+        _obamifyEffect.ActiveChanged += active => _dispatch(() => IsObamified = active);
 
         _loc.PropertyChanged += (_, _) => RebuildLocalizedOptions();
 
@@ -101,7 +105,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStreamingOrStarting), nameof(StreamButtonText), nameof(ShowCropOverlay), nameof(StatusPillText))]
-    [NotifyCanExecuteChangedFor(nameof(SpinThatShitCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SpinThatShitCommand), nameof(ToggleObamifyCommand))]
     public partial bool IsStreaming { get; set; }
 
     [ObservableProperty]
@@ -157,6 +161,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowCropOverlay))]
     [NotifyCanExecuteChangedFor(nameof(SpinThatShitCommand))]
     public partial bool IsSpinning { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCropOverlay), nameof(ObamifyButtonText))]
+    public partial bool IsObamified { get; set; }
 
     [ObservableProperty]
     public partial bool CropLockAspect { get; set; } = true;
@@ -246,7 +254,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
     public bool HasUltrawide => ZoomMin < 0.98;
     public bool HasTelephoto => SelectedCameraFacing == "back" && ZoomMax >= 4.9;
-    public bool ShowCropOverlay => IsStreaming && HasFrame && !IsSpinning;
+    public bool ShowCropOverlay => IsStreaming && HasFrame && !IsSpinning && !IsObamified;
+    public string ObamifyButtonText => IsObamified ? _loc["Un-Obamify"] : _loc["Obamify"];
 
     public bool IsLandscape => !Portrait;
     public bool IsAspectNative => AspectRatio == "native";
@@ -471,6 +480,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private bool CanSpinThatShit() => IsStreaming && !IsSpinning;
 
+    [RelayCommand(CanExecute = nameof(CanToggleObamify))]
+    public void ToggleObamify()
+    {
+        if (!IsStreaming)
+            return;
+        _obamifyEffect.Trigger();
+    }
+
+    private bool CanToggleObamify() => IsStreaming;
+
     [RelayCommand]
     public void TogglePortrait() => Portrait = !Portrait;
 
@@ -642,6 +661,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ShortcutItems.Add(new("+ / -", _loc["Zoom in or out"]));
             ShortcutItems.Add(new("R", _loc["Reset visual crop"]));
             ShortcutItems.Add(new("S", _loc["Spin the camera view in 3D"]));
+            ShortcutItems.Add(new("O", _loc["Freeze frame and morph into Obama"]));
             ShortcutItems.Add(new("F5", _loc["Refresh ADB devices"]));
             ShortcutItems.Add(new("?", _loc["Show or hide the shortcuts"]));
             ShortcutItems.Add(new("Q", _loc["Quit"]));
@@ -652,6 +672,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(StreamButtonText));
+        OnPropertyChanged(nameof(ObamifyButtonText));
         OnPropertyChanged(nameof(ViewfinderTitle));
         OnPropertyChanged(nameof(ViewfinderHint));
         OnPropertyChanged(nameof(StatusPillText));
@@ -715,6 +736,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         StreamHeight = 0;
         LiveFps = 0.0;
         IsSpinning = false;
+        IsObamified = false;
         HasFrame = false;
         PreviewCleared?.Invoke();
 

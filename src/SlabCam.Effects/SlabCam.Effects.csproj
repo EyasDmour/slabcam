@@ -4,6 +4,9 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\*.dat.gz" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SlabCam.Core\SlabCam.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -14,6 +14,12 @@ internal static class Program
             return SpinDemoRunner.Run(outDir);
         }
 
+        if (args.Length > 0 && args[0] == "--obamify-demo")
+        {
+            string outDir = args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "slabcam-obamify-demo");
+            return ObamifyDemoRunner.Run(outDir);
+        }
+
         if (args.Length > 0 && args[0] == "--live-smoke-test")
             return LiveSmokeTestRunner.RunAsync().GetAwaiter().GetResult();
 

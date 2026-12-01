@@ -33,14 +33,19 @@ public sealed partial class App : Application
         builder.Services.AddSingleton(_ => new LocalizationService());
         builder.Services.AddSingleton<IAdbDiscoveryService, AdbDiscoveryService>();
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
+        builder.Services.AddSingleton<ObamifyEffect>();
         builder.Services.AddSingleton<SpinThatShitEffect>();
-        builder.Services.AddSingleton<ITriggerableVideoEffect>(sp => sp.GetRequiredService<SpinThatShitEffect>());
-        builder.Services.AddSingleton<EffectPipeline>(sp => new EffectPipeline([sp.GetRequiredService<SpinThatShitEffect>()]));
+        builder.Services.AddSingleton<EffectPipeline>(sp => new EffectPipeline(
+        [
+            sp.GetRequiredService<ObamifyEffect>(),
+            sp.GetRequiredService<SpinThatShitEffect>(),
+        ]));
         builder.Services.AddSingleton(sp => new MainWindowViewModel(
             sp.GetRequiredService<IAdbDiscoveryService>(),
             sp.GetRequiredService<IVirtualCameraSetup>(),
             sp.GetRequiredService<EffectPipeline>(),
-            sp.GetRequiredService<ITriggerableVideoEffect>(),
+            sp.GetRequiredService<SpinThatShitEffect>(),
+            sp.GetRequiredService<ObamifyEffect>(),
             sp.GetRequiredService<LocalizationService>(),
             sink: null,
             dispatchToUi: action =>

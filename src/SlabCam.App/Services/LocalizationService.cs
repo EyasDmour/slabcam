@@ -52,6 +52,9 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string Mirror => this["Mirror"];
     public string Flip180 => this["Flip 180°"];
     public string SpinThatShit => this["Spin That Shit"];
+    public string Obamified => this["Obamified"];
+    public string ObamifyTooltip => this["Freeze frame and morph pixels into Obama (adapted from Spu7Nix/obamify, MIT)"];
+    public string ObamifyCredit => this["Obamify effect adapted from Spu7Nix/obamify (MIT License)"];
     public string VideoOutput => this["Video Output"];
     public string Orientation => this["Orientation"];
     public string Landscape => this["Landscape"];

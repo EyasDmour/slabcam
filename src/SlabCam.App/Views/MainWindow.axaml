@@ -120,6 +120,12 @@
                                            FontSize="12"
                                            FontWeight="Bold"
                                            VerticalAlignment="Center" />
+                                <TextBlock IsVisible="{Binding IsObamified}"
+                                           Text="{Binding Loc.Obamified}"
+                                           Foreground="{DynamicResource ThemeAccentBrush}"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -179,7 +185,7 @@
                     BorderThickness="1"
                     CornerRadius="{DynamicResource ThemeCornerRadius}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="12" Spacing="6">
+                    <StackPanel Margin="12,10" Spacing="5">
                         <!-- Device & Camera -->
                         <TextBlock Text="{Binding Loc.DeviceAndCamera}"
                                    FontSize="13"
@@ -254,7 +260,7 @@
                                 Focusable="False"
                                 Value="{Binding ZoomSliderPosition, Mode=TwoWay}" />
 
-                        <Grid ColumnDefinitions="*,Auto" MinHeight="28">
+                        <Grid ColumnDefinitions="*,Auto" MinHeight="24">
                             <TextBlock Grid.Column="0" Text="{Binding Loc.Torch}" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1"
                                           Focusable="False"
@@ -263,7 +269,7 @@
                                           IsChecked="{Binding Torch, Mode=TwoWay}" />
                         </Grid>
 
-                        <Grid ColumnDefinitions="*,Auto" MinHeight="28">
+                        <Grid ColumnDefinitions="*,Auto" MinHeight="24">
                             <TextBlock Grid.Column="0" Text="{Binding Loc.Mirror}" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1"
                                           Focusable="False"
@@ -272,7 +278,7 @@
                                           IsChecked="{Binding Mirror, Mode=TwoWay}" />
                         </Grid>
 
-                        <Grid ColumnDefinitions="*,Auto" MinHeight="28">
+                        <Grid ColumnDefinitions="*,Auto" MinHeight="24">
                             <TextBlock Grid.Column="0" Text="{Binding Loc.Flip180}" VerticalAlignment="Center" />
                             <ToggleSwitch Grid.Column="1"
                                           Focusable="False"
@@ -285,8 +291,18 @@
                                 Classes.active="{Binding IsSpinning}"
                                 HorizontalAlignment="Stretch"
                                 Focusable="False"
+                                Padding="12,5"
                                 Content="{Binding Loc.SpinThatShit}"
                                 Command="{Binding SpinThatShitCommand}" />
+
+                        <Button Classes="slab"
+                                Classes.active="{Binding IsObamified}"
+                                HorizontalAlignment="Stretch"
+                                Focusable="False"
+                                Padding="12,5"
+                                Content="{Binding ObamifyButtonText}"
+                                ToolTip.Tip="{Binding Loc.ObamifyTooltip}"
+                                Command="{Binding ToggleObamifyCommand}" />
 
                         <Border Height="1" Margin="0,2" Background="{DynamicResource ThemeSelectionBrush}" />
 
@@ -431,6 +447,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Border Height="1" Margin="0,4,0,0" Background="{DynamicResource ThemeSelectionBrush}" />
+                    <TextBlock Text="{Binding Loc.ObamifyCredit}"
+                               FontSize="11"
+                               Foreground="{DynamicResource ThemeMutedBrush}" />
                 </StackPanel>
             </Border>
         </Border>

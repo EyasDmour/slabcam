@@ -59,14 +59,16 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal(1440, VideoPresets.PresetMaxSize("1080p", "native"));
         Assert.Equal(0, VideoPresets.PresetMaxSize("max", "16:9"));
 
+        var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
-        var pipeline = new EffectPipeline([spin]);
+        var pipeline = new EffectPipeline([obamify, spin]);
         using var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
             pipeline,
             spin,
+            obamify,
             loc,
             new NullSink(),
             autoProbe: false);
@@ -87,14 +89,29 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal(0.6, vm.Zoom, 3);
         Assert.False(vm.CropActive);
 
-        // Spin command stays disabled when not streaming, and CropOverlay obeys HasFrame & !IsSpinning.
+        // Spin & Obamify commands stay disabled when not streaming, and CropOverlay obeys HasFrame & !IsSpinning & !IsObamified.
         Assert.False(vm.SpinThatShitCommand.CanExecute(null));
+        Assert.False(vm.ToggleObamifyCommand.CanExecute(null));
         Assert.False(vm.ShowCropOverlay);
         vm.IsStreaming = true;
         Assert.False(vm.ShowCropOverlay);
         vm.HasFrame = true;
         Assert.True(vm.ShowCropOverlay);
         Assert.True(vm.SpinThatShitCommand.CanExecute(null));
+        Assert.True(vm.ToggleObamifyCommand.CanExecute(null));
+
+        // Trigger Obamify, check state, and verify Spin stays allowed on top of Obamify, then toggle off.
+        Assert.Equal("Obamify", vm.ObamifyButtonText);
+        vm.ToggleObamifyCommand.Execute(null);
+        Assert.True(vm.IsObamified);
+        Assert.Equal("Un-Obamify", vm.ObamifyButtonText);
+        Assert.False(vm.ShowCropOverlay);
+        Assert.True(vm.SpinThatShitCommand.CanExecute(null));
+        vm.ToggleObamifyCommand.Execute(null);
+        Assert.False(vm.IsObamified);
+        Assert.Equal("Obamify", vm.ObamifyButtonText);
+        Assert.True(vm.ShowCropOverlay);
+
         vm.SpinThatShitCommand.Execute(null);
         Assert.True(vm.IsSpinning);
         Assert.False(vm.ShowCropOverlay);
@@ -104,14 +121,16 @@ public sealed partial class ViewModelAndLocalizationTests
     [Fact]
     public async Task InitialCameraProbeUpdatesZoomRangeWithoutRestartingStream()
     {
+        var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
-        var pipeline = new EffectPipeline([spin]);
+        var pipeline = new EffectPipeline([obamify, spin]);
         using var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
             pipeline,
             spin,
+            obamify,
             loc,
             new NullSink(),
             autoProbe: false);
@@ -206,6 +225,8 @@ public sealed partial class ViewModelAndLocalizationTests
                 nameof(LocalizationService.Instant), nameof(LocalizationService.Zoom),
                 nameof(LocalizationService.Torch), nameof(LocalizationService.Mirror),
                 nameof(LocalizationService.Flip180), nameof(LocalizationService.SpinThatShit),
+                nameof(LocalizationService.Obamified), nameof(LocalizationService.ObamifyTooltip),
+                nameof(LocalizationService.ObamifyCredit),
                 nameof(LocalizationService.VideoOutput), nameof(LocalizationService.Orientation),
                 nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
                 nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),

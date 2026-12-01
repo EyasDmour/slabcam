@@ -61,6 +61,9 @@ public sealed partial class MainWindow : Window
             case "S":
                 ViewModel.SpinThatShitCommand.Execute(null);
                 break;
+            case "O":
+                ViewModel.ToggleObamifyCommand.Execute(null);
+                break;
         }
     }
 
@@ -131,6 +134,10 @@ public sealed partial class MainWindow : Window
                 break;
             case Key.S:
                 vm.SpinThatShitCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.O:
+                vm.ToggleObamifyCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.F5:
