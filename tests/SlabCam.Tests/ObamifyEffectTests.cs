@@ -139,6 +139,39 @@ public sealed class ObamifyEffectTests
     }
 
     [Fact]
+    public void MorphSimAnimationCurveDoesNotAccelerateAtFinish()
+    {
+        const int n = 48;
+        var dims = new FrameDimensions(320, 180);
+        byte[] srcFrame = MakeColorfulYuvFrame(dims);
+
+        ObamifySolver.SampleYuv420Grid(srcFrame, dims, n, out byte[] srcRgb, out byte[] srcYuv);
+        ObamifyTarget target = ObamifyAssets.GetTarget(n);
+        ObamifyOptions opts = ObamifyOptions.Default with
+        {
+            GridSize = n,
+            ProximityImportance = ObamifyOptions.ScaleProximityForGrid(n),
+            SwapsPerPixelPerGen = 48,
+        };
+        int[] assignments = ObamifySolver.SolveGenetic(srcRgb, target, opts);
+        var sim = new ObamifyMorphSim(dims, n, srcYuv, assignments, opts);
+
+        float speedMid = 0.0f;
+        float speedLate = 0.0f;
+        for (int s = 1; s <= opts.SettleAge - 15; s++)
+        {
+            sim.Step();
+            if (s == 90)
+                speedMid = sim.ComputeMeanSpeed();
+            else if (s == 195)
+                speedLate = sim.ComputeMeanSpeed();
+        }
+
+        Assert.True(speedMid > 0.25f, $"Expected active motion mid-morph, got {speedMid}");
+        Assert.True(speedLate < speedMid, $"Expected deceleration toward finish (mid={speedMid}, late={speedLate})");
+    }
+
+    [Fact]
     public void ObamifyEffectToggleLifecycleAndPipelineChainingWithSpin()
     {
         var clock = new ManualTimeProvider();

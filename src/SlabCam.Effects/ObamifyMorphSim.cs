@@ -166,6 +166,20 @@ public sealed class ObamifyMorphSim
 
     public (float SimWidth, float SimHeight) SimulationBounds => (_simW, _simH);
 
+    public float ComputeMeanSpeed()
+    {
+        if (_particles.Length == 0)
+            return 0.0f;
+
+        double sum = 0.0;
+        for (int i = 0; i < _particles.Length; i++)
+        {
+            ref readonly Particle p = ref _particles[i];
+            sum += MathF.Sqrt(p.VelX * p.VelX + p.VelY * p.VelY);
+        }
+        return (float)(sum / _particles.Length);
+    }
+
     public bool HasAnyNonFiniteState()
     {
         for (int i = 0; i < _particles.Length; i++)
@@ -215,13 +229,11 @@ public sealed class ObamifyMorphSim
         }
 
         float wallSpace = _personalSpace * 0.5f;
-        float elapsed = _age / 60.0f;
-        float dstProd = elapsed * _options.DestinationForce;
-        float dstFactor = _options.DestinationForce == 0.0f
-            ? 0.1f
-            : MathF.Min(dstProd * dstProd * dstProd, 1000.0f);
+        float progress = Math.Clamp(_age / (float)Math.Max(1, _options.SettleAge), 0.0f, 1.0f);
+        float dstPull = 0.0006f + 0.022f * SmoothStep(0.0f, 0.72f, progress);
+        float crowdScale = 1.0f - SmoothStep(0.55f, 0.88f, progress);
         float personalSpaceSq = _personalSpace * _personalSpace;
-        float alignment = _options.AlignmentFactor;
+        float alignment = _options.AlignmentFactor * crowdScale;
 
         if (_particles.Length >= 8192)
         {
@@ -230,21 +242,22 @@ public sealed class ObamifyMorphSim
                 range =>
                 {
                     for (int i = range.Item1; i < range.Item2; i++)
-                        ComputeParticleForce(i, wallSpace, dstFactor, personalSpaceSq, alignment, invCell);
+                        ComputeParticleForce(i, wallSpace, dstPull, crowdScale, personalSpaceSq, alignment, invCell);
                 });
         }
         else
         {
             for (int i = 0; i < _particles.Length; i++)
-                ComputeParticleForce(i, wallSpace, dstFactor, personalSpaceSq, alignment, invCell);
+                ComputeParticleForce(i, wallSpace, dstPull, crowdScale, personalSpaceSq, alignment, invCell);
         }
 
+        float damp = 0.955f - 0.115f * SmoothStep(0.50f, 0.92f, progress);
         float maxVel = _options.MaxVelocity;
         for (int i = 0; i < _particles.Length; i++)
         {
             ref Particle p = ref _particles[i];
-            float vx = (p.VelX + p.AccX) * 0.97f;
-            float vy = (p.VelY + p.AccY) * 0.97f;
+            float vx = (p.VelX + p.AccX) * damp;
+            float vy = (p.VelY + p.AccY) * damp;
             if (!float.IsFinite(vx)) vx = 0.0f;
             if (!float.IsFinite(vy)) vy = 0.0f;
 
@@ -265,7 +278,8 @@ public sealed class ObamifyMorphSim
     private void ComputeParticleForce(
         int i,
         float wallSpace,
-        float dstFactor,
+        float dstPull,
+        float crowdScale,
         float personalSpaceSq,
         float alignment,
         float invCell)
@@ -287,12 +301,9 @@ public sealed class ObamifyMorphSim
         else if (posY > _simH - wallSpace)
             accY -= (posY - (_simH - wallSpace)) / wallSpace;
 
-        // Destination attraction.
-        float ddx = p.DstX - posX;
-        float ddy = p.DstY - posY;
-        float dstDist = MathF.Sqrt(ddx * ddx + ddy * ddy);
-        accX += (ddx * dstDist * dstFactor) / SimSquare;
-        accY += (ddy * dstDist * dstFactor) / SimSquare;
+        // Capped linear spring pull: gentle ease-in, steady swirl, natural ease-out deceleration near destination.
+        accX += (p.DstX - posX) * dstPull;
+        accY += (p.DstY - posY) * dstPull;
 
         // 3x3 neighborhood repulsion + stroke cohesion + boid velocity alignment.
         int col = Math.Clamp((int)(posX * invCell), 0, _gridCols - 1);
@@ -326,8 +337,7 @@ public sealed class ObamifyMorphSim
                             {
                                 float dist = MathF.Sqrt(distSq);
                                 float weight = (1.0f / dist) * (_personalSpace - dist) / _personalSpace;
-                                // morph_sim.rs applies -dx*weight repulsion plus +0.8*dx*weight stroke_id==0 cohesion -> -0.2*dx*weight net.
-                                float netForce = -0.2f * weight;
+                                float netForce = -0.2f * weight * crowdScale;
                                 accX += odx * netForce;
                                 accY += ody * netForce;
 
@@ -340,8 +350,8 @@ public sealed class ObamifyMorphSim
                                 // Deterministic tiny push to separate identical overlapping positions.
                                 uint h = (uint)(i * 747796405 + other * 2891336453 + _age);
                                 h ^= h >> 16;
-                                float rx = ((h & 0xFF) / 255.0f - 0.5f) * 0.1f;
-                                float ry = (((h >> 8) & 0xFF) / 255.0f - 0.5f) * 0.1f;
+                                float rx = ((h & 0xFF) / 255.0f - 0.5f) * 0.1f * crowdScale;
+                                float ry = (((h >> 8) & 0xFF) / 255.0f - 0.5f) * 0.1f * crowdScale;
                                 accX += rx;
                                 accY += ry;
                             }
@@ -415,7 +425,12 @@ public sealed class ObamifyMorphSim
         }
         else
         {
-            float snap = SmoothStep(_options.SnapStartAge, _options.SettleAge, _age);
+            float snapT = Math.Clamp(
+                (_age - _options.SnapStartAge) / (float)Math.Max(1, _options.SettleAge - _options.SnapStartAge),
+                0.0f,
+                1.0f);
+            float invSnap = 1.0f - snapT;
+            float snap = 1.0f - invSnap * invSnap * invSnap;
             float shrinkT = SmoothStep(0.0f, _options.SnapStartAge, _age);
             float initHalfW = (float)_canvasW / (2.0f * _gridSize) + 0.15f;
             float initHalfH = (float)_canvasH / (2.0f * _gridSize) + 0.15f;

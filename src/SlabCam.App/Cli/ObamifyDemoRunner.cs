@@ -67,7 +67,7 @@ public static class ObamifyDemoRunner
         double fps = avgMs > 0 ? 1000.0 / avgMs : 0;
         Console.WriteLine($"  Morph + Render (60f):  avg={avgMs:F2} ms/frame  (min={minRenderMs:F2}, max={maxRenderMs:F2})  => ~{fps:F1} fps max");
 
-        // Render 1280x720 animation frames (30 fps x 4.0s = 120 frames) & contact sheet.
+        // Render 1280x720 animation frames (30 fps x 3.6s = 108 frames) & contact sheet.
         var sampleDims = new FrameDimensions(1280, 720);
         byte[] sampleSrc = MakeWebcamTestSceneYuv420(sampleDims);
         byte[] sampleDst = new byte[sampleDims.Yuv420Length];
@@ -76,7 +76,7 @@ public static class ObamifyDemoRunner
         var sim = new ObamifyMorphSim(sampleDims, options.GridSize, sampleYuv, sampleAssignments, options);
 
         var converter = new FrameProcessor();
-        const int totalFrames = 120;
+        const int totalFrames = 108;
         const int tileW = 400;
         const int tileH = 225;
         const int cols = 4;
@@ -85,7 +85,7 @@ public static class ObamifyDemoRunner
         int sheetW = cols * tileW + (cols + 1) * pad;
         int sheetH = rows * tileH + (rows + 1) * pad;
 
-        int[] sheetFrameIndices = [0, 8, 16, 24, 34, 44, 56, 68, 82, 96, 108, 119];
+        int[] sheetFrameIndices = [0, 8, 16, 24, 34, 44, 54, 64, 74, 84, 96, 107];
         var sheetSet = new HashSet<int>(sheetFrameIndices);
         var sheetOrder = new Dictionary<int, int>();
         for (int i = 0; i < sheetFrameIndices.Length; i++)
@@ -93,6 +93,7 @@ public static class ObamifyDemoRunner
 
         byte[] animBgra = new byte[640 * 360 * 4];
         byte[] thumbBgra = new byte[tileW * tileH * 4];
+        var speedSamples = new List<string>();
 
         using var sheet = new RenderTargetBitmap(new PixelSize(sheetW, sheetH), new Vector(96, 96));
         using (DrawingContext ctx = sheet.CreateDrawingContext())
@@ -114,6 +115,9 @@ public static class ObamifyDemoRunner
                     sim.Advance(1.0 / 30.0);
                     sim.RenderYuv420(sampleDst);
                 }
+
+                if (f is 15 or 30 or 45 or 60 or 75 or 90 or 105)
+                    speedSamples.Add($"t={f / 30.0:F1}s:{sim.ComputeMeanSpeed():F2}");
 
                 FrameDimensions animSize = converter.Yuv420ToBgra32(sampleDst, sampleDims, animBgra, false, false, 640);
                 using WriteableBitmap frameBmp = CreateBitmapFromBgra(animBgra, animSize);
@@ -147,6 +151,8 @@ public static class ObamifyDemoRunner
                 }
             }
         }
+
+        Console.WriteLine($"  Mean speed curve: {string.Join("  ", speedSamples)}");
 
         string sheetPath = Path.Combine(outDir, "obamify-contact-sheet.png");
         sheet.Save(sheetPath, PngBitmapEncoderOptions.Default);

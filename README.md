@@ -18,10 +18,20 @@ Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Wi
 
 ## Build & Run
 
+**Linux / macOS:**
+
 ```bash
 ./bin/test                 # Build Release & run all xUnit tests
 dotnet run --project src/SlabCam.App -c Release
-./bin/build-windows        # Cross-build portable win-x64 zip directly from Linux
+./bin/build-windows        # Cross-build portable win-x64 zip from Linux (or Git Bash on Windows)
+```
+
+**Windows (PowerShell / CMD):**
+
+```powershell
+dotnet test SlabCam.slnx -c Release
+dotnet run --project src\SlabCam.App -c Release
+.\bin\build-windows.cmd    # Or: powershell -NoProfile -ExecutionPolicy Bypass -File .\bin\build-windows.ps1
 ```
 
 ## Shortcuts
