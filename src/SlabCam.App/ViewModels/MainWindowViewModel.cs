@@ -518,6 +518,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (oldValue?.Id == newValue?.Id)
             return;
 
+        bool initialDefaultProbe = oldValue is null && newValue is not null && newValue.Facing == SelectedCameraFacing;
         if (newValue is not null)
         {
             SelectedCameraFacing = newValue.Facing;
@@ -526,7 +527,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             SetZoomInternal(Zoom, sendToWorker: false);
         }
 
-        ScheduleRestartIfStreaming();
+        if (!initialDefaultProbe)
+            ScheduleRestartIfStreaming();
     }
 
     partial void OnTorchChanged(bool value)

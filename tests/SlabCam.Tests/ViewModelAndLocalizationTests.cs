@@ -102,6 +102,33 @@ public sealed partial class ViewModelAndLocalizationTests
     }
 
     [Fact]
+    public async Task InitialCameraProbeUpdatesZoomRangeWithoutRestartingStream()
+    {
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        vm.IsStreaming = true;
+        var probedDefault = new CameraInfo("0", "back", "4000x3000", 0.5, 25.0, "#0 · Back (4000x3000)");
+        vm.Cameras.Add(probedDefault);
+        vm.SelectedCamera = probedDefault;
+
+        // Wait past the 250ms restart debounce window.
+        await Task.Delay(350);
+        Assert.Equal(0.5, vm.ZoomMin, 3);
+        Assert.Equal(25.0, vm.ZoomMax, 3);
+        Assert.True(vm.IsStreaming);
+    }
+
+    [Fact]
     public void ThemeTomlParserSupportsAliasesAndLightMode()
     {
         string temp = Path.Combine(Path.GetTempPath(), "slabcam-theme-" + Guid.NewGuid().ToString("N"));

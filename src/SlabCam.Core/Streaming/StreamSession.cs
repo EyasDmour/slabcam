@@ -179,7 +179,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         TcpClient? videoClient = null;
         TcpClient? controlClient = null;
         Task? controlWriterTask = null;
-        Task? serverReadTask = null;
+        Task? serverOutTask = null;
+        Task? serverErrTask = null;
         Task? ffmpegErrTask = null;
         string serverErrorTail = string.Empty;
         bool forwardActive = false;
@@ -279,36 +280,23 @@ public sealed partial class StreamSession : IAsyncDisposable
             serverProc = Process.Start(serverPsi)
                 ?? throw new InvalidOperationException("Failed to start adb shell scrcpy-server.");
 
-            serverReadTask = Task.Run(async () =>
+            Action<double> onZoomLine = z =>
             {
-                while (!ct.IsCancellationRequested)
-                {
-                    string? line = await serverProc.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false);
-                    if (line is null)
-                        break;
+                if (DecrementIfPositive(ref _pendingZoomEchoes))
+                    return;
 
-                    Match m = ServerZoomRegex().Match(line);
-                    if (m.Success &&
-                        double.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out double z) &&
-                        z > 0.0)
-                    {
-                        if (DecrementIfPositive(ref _pendingZoomEchoes))
-                            continue;
+                _currentZoom = z;
+                _targetZoomStep = ZoomToStep(z);
+                _atZoomMin = z <= _zoomMin + 0.005;
+                _atZoomMax = z >= _zoomMax - 0.005;
+                ZoomSynced?.Invoke(z);
+            };
+            Action<string> onErrorLine = err => serverErrorTail = err;
 
-                        _currentZoom = z;
-                        _targetZoomStep = ZoomToStep(z);
-                        _atZoomMin = z <= _zoomMin + 0.005;
-                        _atZoomMax = z >= _zoomMax - 0.005;
-                        ZoomSynced?.Invoke(z);
-                    }
-
-                    if (line.Contains("ERROR:", StringComparison.Ordinal) ||
-                        line.Contains("Exception", StringComparison.Ordinal))
-                    {
-                        serverErrorTail = line.Trim();
-                    }
-                }
-            }, ct);
+            serverOutTask = DrainServerStreamAsync(
+                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, onErrorLine, ct);
+            serverErrTask = DrainServerStreamAsync(
+                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, onErrorLine, ct);
 
             videoClient = await ConnectVideoAndReadDummyAsync(port, () => serverErrorTail, ct).ConfigureAwait(false);
             NetworkStream videoStream = videoClient.GetStream();
@@ -426,9 +414,13 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             if (controlWriterTask is not null)
                 await controlWriterTask.ConfigureAwait(false);
-            if (serverReadTask is not null)
+            if (serverOutTask is not null)
             {
-                try { await serverReadTask.ConfigureAwait(false); } catch { }
+                try { await serverOutTask.ConfigureAwait(false); } catch { }
+            }
+            if (serverErrTask is not null)
+            {
+                try { await serverErrTask.ConfigureAwait(false); } catch { }
             }
             if (ffmpegErrTask is not null)
             {
@@ -554,6 +546,45 @@ public sealed partial class StreamSession : IAsyncDisposable
         psi.RedirectStandardInput = true;
         return Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start ffmpeg video decoder.");
+    }
+
+    private static async Task DrainServerStreamAsync(
+        StreamReader reader,
+        bool treatAllLinesAsError,
+        Action<double> onZoom,
+        Action<string> onErrorLine,
+        CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line is null)
+                    break;
+
+                Match m = ServerZoomRegex().Match(line);
+                if (m.Success &&
+                    double.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out double z) &&
+                    z > 0.0)
+                {
+                    onZoom(z);
+                }
+
+                string trimmed = line.Trim();
+                if (trimmed.Length > 0 &&
+                    (treatAllLinesAsError ||
+                     trimmed.Contains("ERROR:", StringComparison.Ordinal) ||
+                     trimmed.Contains("Exception", StringComparison.Ordinal)))
+                {
+                    onErrorLine(trimmed);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore shutdown read cancellation.
+        }
     }
 
     private static async Task DrainFfmpegErrorsAsync(Process ffmpegProc, Action<string> onErrorLine, CancellationToken ct)
