@@ -304,7 +304,7 @@
                                 ToolTip.Tip="{Binding Loc.ObamifyTooltip}"
                                 Command="{Binding ToggleObamifyCommand}" />
 
-                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsStreaming}">
+                        <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Loc.ObamaStrength}"
                                        FontSize="12"
@@ -322,7 +322,6 @@
                                 SmallChange="0.05"
                                 LargeChange="0.1"
                                 Focusable="False"
-                                IsVisible="{Binding IsStreaming}"
                                 ToolTip.Tip="{Binding Loc.ObamaStrengthTooltip}"
                                 Value="{Binding ObamaStrength, Mode=TwoWay}" />
 
