@@ -32,6 +32,30 @@ public static class ObamifyAssets
         return s_cache.GetOrAdd(gridSize, static n => BuildTarget(s_raw.Value, n));
     }
 
+    public static ObamifyTarget CreateCustomTarget(int size, byte[] rgb, int[]? weights = null)
+    {
+        if (size is < 16 or > BaseSize)
+            throw new ArgumentOutOfRangeException(nameof(size), size, $"GridSize must be between 16 and {BaseSize}.");
+        int count = size * size;
+        if (rgb.Length != count * 3)
+            throw new ArgumentException($"Expected {count * 3} RGB bytes.", nameof(rgb));
+
+        int[] resolvedWeights;
+        if (weights is not null)
+        {
+            if (weights.Length != count)
+                throw new ArgumentException($"Expected {count} weight entries.", nameof(weights));
+            resolvedWeights = [.. weights];
+        }
+        else
+        {
+            resolvedWeights = new int[count];
+            Array.Fill(resolvedWeights, 255);
+        }
+
+        return new ObamifyTarget(size, [.. rgb], resolvedWeights);
+    }
+
     private static RawTarget LoadEmbeddedTarget()
     {
         Assembly asm = typeof(ObamifyAssets).Assembly;

@@ -173,12 +173,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ObamaStrengthText))]
     public partial double ObamaStrength { get; set; } = 1.0;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomObamifyTarget), nameof(ObamifyTargetLabel))]
+    public partial string? CustomObamifyTargetName { get; set; }
+
+    public bool HasCustomObamifyTarget => !string.IsNullOrEmpty(CustomObamifyTargetName);
+
+    public string ObamifyTargetLabel => _loc.Format("Target: %1", CustomObamifyTargetName ?? _loc["Obama"]);
+
     public string ObamaStrengthText => $"{(ObamaStrength * 100.0).ToString("F0", CultureInfo.InvariantCulture)}%";
 
     partial void OnObamaStrengthChanged(double value)
     {
         if (_obamifyEffect is not null)
             _obamifyEffect.Strength = value;
+    }
+
+    public void SetCustomObamifyTarget(ObamifyTarget target, string displayName)
+    {
+        _obamifyEffect.CustomTarget = target;
+        CustomObamifyTargetName = displayName;
+    }
+
+    [RelayCommand]
+    public void ResetObamifyTarget()
+    {
+        _obamifyEffect.CustomTarget = null;
+        CustomObamifyTargetName = null;
     }
 
     [ObservableProperty]
@@ -688,6 +709,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(StreamButtonText));
         OnPropertyChanged(nameof(ObamifyButtonText));
+        OnPropertyChanged(nameof(ObamifyTargetLabel));
         OnPropertyChanged(nameof(ViewfinderTitle));
         OnPropertyChanged(nameof(ViewfinderHint));
         OnPropertyChanged(nameof(StatusPillText));

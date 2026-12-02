@@ -57,6 +57,13 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string ObamifyCredit => this["Obamify effect adapted from Spu7Nix/obamify (MIT License)"];
     public string ObamaStrength => this["Obama strength"];
     public string ObamaStrengthTooltip => this["Lower keeps more of your original frame (applies on next Obamify)"];
+    public string ChooseTarget => this["Choose…"];
+    public string ResetTargetTooltip => this["Reset target back to Obama"];
+    public string CropTargetTitle => this["Crop Target Image"];
+    public string CropTargetHint => this["Drag to move, drag corners or scroll to resize (1:1 square, 128×128)."];
+    public string Reset => this["Reset"];
+    public string Cancel => this["Cancel"];
+    public string UseTarget => this["Use Target"];
     public string VideoOutput => this["Video Output"];
     public string Orientation => this["Orientation"];
     public string Landscape => this["Landscape"];

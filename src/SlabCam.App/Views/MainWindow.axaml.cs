@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using SlabCam.App.ViewModels;
+using SlabCam.Effects;
 
 namespace SlabCam.App.Views;
 
@@ -157,4 +159,45 @@ public sealed partial class MainWindow : Window
     private void OnPortraitClicked(object? sender, RoutedEventArgs e) => ViewModel?.SetLandscapeCommand.Execute(true);
     private void OnHelpBackdropPressed(object? sender, PointerPressedEventArgs e) => ViewModel?.CloseHelpCommand.Execute(null);
     private void OnHelpCardPressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
+
+    private async void OnChooseTargetClicked(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+
+        IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = vm.Loc["Select Obamify Target Image"],
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(vm.Loc["Image Files"])
+                {
+                    Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"],
+                },
+            ],
+        });
+
+        if (files.Count == 0)
+            return;
+
+        IStorageFile file = files[0];
+        Bitmap? bitmap = null;
+        try
+        {
+            await using Stream stream = await file.OpenReadAsync();
+            bitmap = new Bitmap(stream);
+        }
+        catch (Exception ex)
+        {
+            bitmap?.Dispose();
+            vm.ErrorText = ex.Message;
+            return;
+        }
+
+        var dialog = new TargetCropDialog(bitmap, vm.Loc);
+        ObamifyTarget? target = await dialog.ShowDialog<ObamifyTarget?>(this);
+        if (target is not null)
+            vm.SetCustomObamifyTarget(target, file.Name);
+    }
 }

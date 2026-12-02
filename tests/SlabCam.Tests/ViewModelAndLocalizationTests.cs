@@ -227,7 +227,10 @@ public sealed partial class ViewModelAndLocalizationTests
                 nameof(LocalizationService.Flip180), nameof(LocalizationService.SpinThatShit),
                 nameof(LocalizationService.Obamified), nameof(LocalizationService.ObamifyTooltip),
                 nameof(LocalizationService.ObamifyCredit), nameof(LocalizationService.ObamaStrength),
-                nameof(LocalizationService.ObamaStrengthTooltip),
+                nameof(LocalizationService.ObamaStrengthTooltip), nameof(LocalizationService.ChooseTarget),
+                nameof(LocalizationService.ResetTargetTooltip), nameof(LocalizationService.CropTargetTitle),
+                nameof(LocalizationService.CropTargetHint), nameof(LocalizationService.Reset),
+                nameof(LocalizationService.Cancel), nameof(LocalizationService.UseTarget),
                 nameof(LocalizationService.VideoOutput), nameof(LocalizationService.Orientation),
                 nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
                 nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),
@@ -278,5 +281,54 @@ public sealed partial class ViewModelAndLocalizationTests
         {
             Directory.Delete(temp, recursive: true);
         }
+    }
+
+    [Fact]
+    public void TargetCropGeometryClampsAndCentersSquare()
+    {
+        Avalonia.Rect init = TargetImageProcessor.ComputeInitialSquareCrop(1920, 1080);
+        Assert.Equal(new Avalonia.Rect(420, 0, 1080, 1080), init);
+
+        Avalonia.Rect portrait = TargetImageProcessor.ComputeInitialSquareCrop(600, 1000);
+        Assert.Equal(new Avalonia.Rect(0, 200, 600, 600), portrait);
+
+        Avalonia.Rect clamped = TargetImageProcessor.ClampSquareCrop(new Avalonia.Rect(-50, 900, 300, 300), 1000, 1000);
+        Assert.Equal(new Avalonia.Rect(0, 700, 300, 300), clamped);
+
+        Avalonia.Rect tooBig = TargetImageProcessor.ClampSquareCrop(new Avalonia.Rect(100, 100, 2000, 2000), 500, 400);
+        Assert.Equal(new Avalonia.Rect(100, 0, 400, 400), tooBig);
+    }
+
+    [Fact]
+    public void SetAndResetCustomObamifyTargetUpdatesState()
+    {
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        Assert.False(vm.HasCustomObamifyTarget);
+        Assert.Equal("Target: Obama", vm.ObamifyTargetLabel);
+
+        ObamifyTarget custom = ObamifyAssets.CreateCustomTarget(32, new byte[32 * 32 * 3]);
+        vm.SetCustomObamifyTarget(custom, "cat.png");
+
+        Assert.True(vm.HasCustomObamifyTarget);
+        Assert.Equal("Target: cat.png", vm.ObamifyTargetLabel);
+        Assert.Same(custom, obamify.CustomTarget);
+
+        vm.ResetObamifyTargetCommand.Execute(null);
+        Assert.False(vm.HasCustomObamifyTarget);
+        Assert.Equal("Target: Obama", vm.ObamifyTargetLabel);
+        Assert.Null(obamify.CustomTarget);
     }
 }

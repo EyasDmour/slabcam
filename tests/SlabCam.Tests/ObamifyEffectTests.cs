@@ -194,6 +194,49 @@ public sealed class ObamifyEffectTests
     }
 
     [Fact]
+    public void CreateCustomTargetProducesUniformWeightsAndEffectUsesIt()
+    {
+        const int n = 32;
+        byte[] rgb = new byte[n * n * 3];
+        for (int i = 0; i < rgb.Length; i += 3)
+        {
+            rgb[i] = 200;
+            rgb[i + 1] = 40;
+            rgb[i + 2] = 20;
+        }
+
+        ObamifyTarget custom = ObamifyAssets.CreateCustomTarget(n, rgb);
+        Assert.Equal(n, custom.Size);
+        Assert.Equal(rgb.Length, custom.Rgb.Length);
+        Assert.All(custom.Weights, w => Assert.Equal(255, w));
+
+        var clock = new ManualTimeProvider();
+        ObamifyOptions opts = ObamifyOptions.Default with { GridSize = 48, MaxGenerations = 12 };
+        var effect = new ObamifyEffect(opts, clock, runSolverSynchronously: true)
+        {
+            CustomTarget = custom,
+        };
+
+        var dims = new FrameDimensions(160, 90);
+        byte[] frame = MakeColorfulYuvFrame(dims);
+        byte[] output = new byte[dims.Yuv420Length];
+
+        effect.Trigger();
+        Assert.True(effect.TryApply(frame, output, new EffectFrameContext(dims, TimeSpan.Zero)));
+
+        for (int i = 0; i < 60; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(80));
+            Assert.True(effect.TryApply(frame, output, new EffectFrameContext(dims, TimeSpan.Zero)));
+        }
+
+        Assert.Equal(16, output[0]); // Centered 1:1 square surrounded by black pillarboxes.
+        Assert.NotNull(effect.CustomTarget);
+        effect.CustomTarget = null;
+        Assert.Null(effect.CustomTarget);
+    }
+
+    [Fact]
     public void ObamifyEffectToggleLifecycleAndPipelineChainingWithSpin()
     {
         var clock = new ManualTimeProvider();

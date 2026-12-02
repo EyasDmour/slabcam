@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:SlabCam.App.Controls"
+        xmlns:services="using:SlabCam.App.Services"
+        x:Class="SlabCam.App.Views.TargetCropDialog"
+        x:DataType="services:LocalizationService"
+        Title="{Binding CropTargetTitle}"
+        Icon="avares://slabcam/Assets/slabcam.png"
+        Width="560"
+        Height="560"
+        MinWidth="420"
+        MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ThemeBackgroundBrush}"
+        Foreground="{DynamicResource ThemeForegroundBrush}">
+
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16">
+        <StackPanel Grid.Row="0" Spacing="4">
+            <TextBlock Text="{Binding CropTargetTitle}"
+                       FontSize="16"
+                       FontWeight="Bold" />
+            <TextBlock Text="{Binding CropTargetHint}"
+                       FontSize="12"
+                       Foreground="{DynamicResource ThemeMutedBrush}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="#09090b"
+                BorderBrush="{DynamicResource ThemeSelectionBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource ThemeCornerRadius}"
+                ClipToBounds="True">
+            <controls:SquareCropControl x:Name="CropControl"
+                                        AccentBrush="{DynamicResource ThemeAccentBrush}"
+                                        AccentForegroundBrush="{DynamicResource ThemeAccentForegroundBrush}" />
+        </Border>
+
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+            <Button Grid.Column="0"
+                    Classes="slab"
+                    Focusable="False"
+                    Content="{Binding Reset}"
+                    Click="OnResetClicked" />
+            <Button Grid.Column="2"
+                    Classes="slab"
+                    Focusable="False"
+                    Content="{Binding Cancel}"
+                    Click="OnCancelClicked" />
+            <Button Grid.Column="3"
+                    Classes="slab primary"
+                    Focusable="False"
+                    Content="{Binding UseTarget}"
+                    Click="OnConfirmClicked" />
+        </Grid>
+    </Grid>
+</Window>

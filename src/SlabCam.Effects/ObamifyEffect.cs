@@ -37,6 +37,7 @@ public sealed class ObamifyEffect(
     private byte[] _finalFrame = [];
     private ObamifyMorphSim? _sim;
     private CancellationTokenSource? _solveCts;
+    private ObamifyTarget? _customTarget;
     private long _lastStepTimestamp;
     private bool _hasLastStep;
     private double _strength = 1.0;
@@ -46,6 +47,21 @@ public sealed class ObamifyEffect(
     {
         get => Volatile.Read(ref _strength);
         set => Volatile.Write(ref _strength, double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : 1.0);
+    }
+
+    /// <summary>Optional custom target image (null = built-in Obama); applied on the next Obamify trigger.</summary>
+    public ObamifyTarget? CustomTarget
+    {
+        get
+        {
+            lock (_gate)
+                return _customTarget;
+        }
+        set
+        {
+            lock (_gate)
+                _customTarget = value;
+        }
     }
 
     public string Id => "obamify";
@@ -105,6 +121,7 @@ public sealed class ObamifyEffect(
         byte[]? sourceYuv = null;
         CancellationTokenSource? solveCts = null;
         ObamifyOptions? solveOptions = null;
+        ObamifyTarget? customTarget = null;
         ObamifyMorphSim? sim = null;
         double dt = 0.0;
 
@@ -123,7 +140,9 @@ public sealed class ObamifyEffect(
                 inputYuv420[..len].CopyTo(_frozenFrame);
                 _frozenFrame.AsSpan(0, len).CopyTo(outputYuv420);
 
-                ObamifySolver.SampleYuv420Grid(_frozenFrame, _dims, _options.GridSize, out sourceRgb, out sourceYuv);
+                customTarget = _customTarget;
+                int gridSize = customTarget?.Size ?? _options.GridSize;
+                ObamifySolver.SampleYuv420Grid(_frozenFrame, _dims, gridSize, out sourceRgb, out sourceYuv);
                 _phase = EffectPhase.Solving;
                 gen = _generation;
 
@@ -131,7 +150,11 @@ public sealed class ObamifyEffect(
                 _solveCts?.Dispose();
                 _solveCts = new CancellationTokenSource();
                 solveCts = _solveCts;
-                solveOptions = _options with { ProximityImportance = _options.ProximityForStrength(Strength) };
+                solveOptions = _options with
+                {
+                    GridSize = gridSize,
+                    ProximityImportance = _options.ProximityForStrength(Strength),
+                };
             }
             else if (_dims != context.Dimensions)
             {
@@ -169,11 +192,11 @@ public sealed class ObamifyEffect(
             FrameDimensions dimsSnapshot = context.Dimensions;
             if (_runSolverSynchronously)
             {
-                RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, solveCts!.Token);
+                RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, customTarget, solveCts!.Token);
             }
             else
             {
-                _ = Task.Run(() => RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, solveCts!.Token));
+                _ = Task.Run(() => RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, customTarget, solveCts!.Token));
             }
             return true;
         }
@@ -204,11 +227,18 @@ public sealed class ObamifyEffect(
         return false;
     }
 
-    private void RunSolve(long gen, FrameDimensions dims, byte[] sourceRgb, byte[] sourceYuv, ObamifyOptions solveOptions, CancellationToken ct)
+    private void RunSolve(
+        long gen,
+        FrameDimensions dims,
+        byte[] sourceRgb,
+        byte[] sourceYuv,
+        ObamifyOptions solveOptions,
+        ObamifyTarget? customTarget,
+        CancellationToken ct)
     {
         try
         {
-            ObamifyTarget target = ObamifyAssets.GetTarget(solveOptions.GridSize);
+            ObamifyTarget target = customTarget ?? ObamifyAssets.GetTarget(solveOptions.GridSize);
             int[] assignments = ObamifySolver.SolveGenetic(sourceRgb, target, solveOptions, ct);
             var sim = new ObamifyMorphSim(dims, target.Size, sourceYuv, assignments, solveOptions);
 
