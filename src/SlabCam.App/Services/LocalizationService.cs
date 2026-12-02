@@ -55,6 +55,8 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string Obamified => this["Obamified"];
     public string ObamifyTooltip => this["Freeze frame and morph pixels into Obama (adapted from Spu7Nix/obamify, MIT)"];
     public string ObamifyCredit => this["Obamify effect adapted from Spu7Nix/obamify (MIT License)"];
+    public string ObamaStrength => this["Obama strength"];
+    public string ObamaStrengthTooltip => this["Lower keeps more of your original frame (applies on next Obamify)"];
     public string VideoOutput => this["Video Output"];
     public string Orientation => this["Orientation"];
     public string Landscape => this["Landscape"];
@@ -99,6 +101,7 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public void Dispose()
     {
         _watcher?.Dispose();
+        _watcher = null;
     }
 
     private void ApplyLanguage(string rawCode)

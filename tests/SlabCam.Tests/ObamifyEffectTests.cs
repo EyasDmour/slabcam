@@ -172,6 +172,28 @@ public sealed class ObamifyEffectTests
     }
 
     [Fact]
+    public void ProximityForStrengthMapsFullToDefaultAndZeroToScaled()
+    {
+        ObamifyOptions opts = ObamifyOptions.Default;
+        long full = opts.ProximityForStrength(1.0);
+        long half = opts.ProximityForStrength(0.5);
+        long zero = opts.ProximityForStrength(0.0);
+
+        Assert.Equal(13, full);
+        Assert.Equal(78, zero);
+        Assert.True(zero > half && half > full);
+
+        var effect = new ObamifyEffect(opts);
+        Assert.Equal(1.0, effect.Strength, 5);
+        effect.Strength = -5.0;
+        Assert.Equal(0.0, effect.Strength, 5);
+        effect.Strength = 5.0;
+        Assert.Equal(1.0, effect.Strength, 5);
+        effect.Strength = double.NaN;
+        Assert.Equal(1.0, effect.Strength, 5);
+    }
+
+    [Fact]
     public void ObamifyEffectToggleLifecycleAndPipelineChainingWithSpin()
     {
         var clock = new ManualTimeProvider();

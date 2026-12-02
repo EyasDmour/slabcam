@@ -226,7 +226,8 @@ public sealed partial class ViewModelAndLocalizationTests
                 nameof(LocalizationService.Torch), nameof(LocalizationService.Mirror),
                 nameof(LocalizationService.Flip180), nameof(LocalizationService.SpinThatShit),
                 nameof(LocalizationService.Obamified), nameof(LocalizationService.ObamifyTooltip),
-                nameof(LocalizationService.ObamifyCredit),
+                nameof(LocalizationService.ObamifyCredit), nameof(LocalizationService.ObamaStrength),
+                nameof(LocalizationService.ObamaStrengthTooltip),
                 nameof(LocalizationService.VideoOutput), nameof(LocalizationService.Orientation),
                 nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
                 nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),
@@ -239,6 +240,43 @@ public sealed partial class ViewModelAndLocalizationTests
                 Assert.False(string.IsNullOrEmpty(val), $"Empty LocalizationService.{propName}");
                 Assert.True(en.ContainsKey(val!), $"Property {propName} value '{val}' missing from en.json");
             }
+        }
+    }
+
+    [Fact]
+    public void DisposeIsIdempotentForThemeServiceLocalizationAndViewModel()
+    {
+        string temp = Path.Combine(Path.GetTempPath(), "slabcam-dispose-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(temp);
+            var theme = new OmarchyThemeService(temp);
+            theme.Start();
+            theme.Dispose();
+            theme.Dispose();
+
+            var obamify = new ObamifyEffect();
+            var spin = new SpinThatShitEffect();
+            var pipeline = new EffectPipeline([obamify, spin]);
+            var loc = new LocalizationService("en");
+            var vm = new MainWindowViewModel(
+                new FakeDiscoveryService(),
+                new FakeVirtualCameraSetup(),
+                pipeline,
+                spin,
+                obamify,
+                loc,
+                new NullSink(),
+                autoProbe: false);
+
+            vm.Dispose();
+            vm.Dispose();
+            loc.Dispose();
+            loc.Dispose();
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
         }
     }
 }

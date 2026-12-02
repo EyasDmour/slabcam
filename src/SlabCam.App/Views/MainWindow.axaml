@@ -304,6 +304,28 @@
                                 ToolTip.Tip="{Binding Loc.ObamifyTooltip}"
                                 Command="{Binding ToggleObamifyCommand}" />
 
+                        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsStreaming}">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Loc.ObamaStrength}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource ThemeMutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding ObamaStrengthText}"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemeAccentBrush}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <Slider Minimum="0.0"
+                                Maximum="1.0"
+                                SmallChange="0.05"
+                                LargeChange="0.1"
+                                Focusable="False"
+                                IsVisible="{Binding IsStreaming}"
+                                ToolTip.Tip="{Binding Loc.ObamaStrengthTooltip}"
+                                Value="{Binding ObamaStrength, Mode=TwoWay}" />
+
                         <Border Height="1" Margin="0,2" Background="{DynamicResource ThemeSelectionBrush}" />
 
                         <!-- Video Output -->

@@ -71,9 +71,6 @@ public sealed partial class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>
             {
-                vm.Dispose();
-                themeService.Dispose();
-                _host.Services.GetRequiredService<LocalizationService>().Dispose();
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
             };

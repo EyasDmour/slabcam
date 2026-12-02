@@ -39,6 +39,14 @@ public sealed class ObamifyEffect(
     private CancellationTokenSource? _solveCts;
     private long _lastStepTimestamp;
     private bool _hasLastStep;
+    private double _strength = 1.0;
+
+    /// <summary>Obama strength in [0, 1]; read when the effect is triggered (applies to the next Obamify).</summary>
+    public double Strength
+    {
+        get => Volatile.Read(ref _strength);
+        set => Volatile.Write(ref _strength, double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : 1.0);
+    }
 
     public string Id => "obamify";
     public string DisplayName => "Obamify";
@@ -96,6 +104,7 @@ public sealed class ObamifyEffect(
         byte[]? sourceRgb = null;
         byte[]? sourceYuv = null;
         CancellationTokenSource? solveCts = null;
+        ObamifyOptions? solveOptions = null;
         ObamifyMorphSim? sim = null;
         double dt = 0.0;
 
@@ -122,6 +131,7 @@ public sealed class ObamifyEffect(
                 _solveCts?.Dispose();
                 _solveCts = new CancellationTokenSource();
                 solveCts = _solveCts;
+                solveOptions = _options with { ProximityImportance = _options.ProximityForStrength(Strength) };
             }
             else if (_dims != context.Dimensions)
             {
@@ -159,11 +169,11 @@ public sealed class ObamifyEffect(
             FrameDimensions dimsSnapshot = context.Dimensions;
             if (_runSolverSynchronously)
             {
-                RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveCts!.Token);
+                RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, solveCts!.Token);
             }
             else
             {
-                _ = Task.Run(() => RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveCts!.Token));
+                _ = Task.Run(() => RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, solveCts!.Token));
             }
             return true;
         }
@@ -194,13 +204,13 @@ public sealed class ObamifyEffect(
         return false;
     }
 
-    private void RunSolve(long gen, FrameDimensions dims, byte[] sourceRgb, byte[] sourceYuv, CancellationToken ct)
+    private void RunSolve(long gen, FrameDimensions dims, byte[] sourceRgb, byte[] sourceYuv, ObamifyOptions solveOptions, CancellationToken ct)
     {
         try
         {
-            ObamifyTarget target = ObamifyAssets.GetTarget(_options.GridSize);
-            int[] assignments = ObamifySolver.SolveGenetic(sourceRgb, target, _options, ct);
-            var sim = new ObamifyMorphSim(dims, target.Size, sourceYuv, assignments, _options);
+            ObamifyTarget target = ObamifyAssets.GetTarget(solveOptions.GridSize);
+            int[] assignments = ObamifySolver.SolveGenetic(sourceRgb, target, solveOptions, ct);
+            var sim = new ObamifyMorphSim(dims, target.Size, sourceYuv, assignments, solveOptions);
 
             lock (_gate)
             {

@@ -9,6 +9,7 @@ using SlabCam.Core.Models;
 using SlabCam.Core.Platform;
 using SlabCam.Core.Sinks;
 using SlabCam.Core.Streaming;
+using SlabCam.Effects;
 
 namespace SlabCam.App.ViewModels;
 
@@ -22,7 +23,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IVirtualCameraSetup _virtualSetup;
     private readonly EffectPipeline _pipeline;
     private readonly ITriggerableVideoEffect _spinEffect;
-    private readonly ITriggerableVideoEffect _obamifyEffect;
+    private readonly ObamifyEffect _obamifyEffect;
     private readonly StreamSession _session;
     private readonly LocalizationService _loc;
     private readonly Action<Action> _dispatch;
@@ -33,6 +34,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _scrcpyVersion = "5.0.1";
     private bool _pendingRestart;
     private bool _suppressConfigRestart;
+    private int _disposed;
     private CropRect _crop = CropRect.FullFrame;
 
     public MainWindowViewModel(
@@ -40,7 +42,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IVirtualCameraSetup virtualSetup,
         EffectPipeline pipeline,
         ITriggerableVideoEffect spinEffect,
-        ITriggerableVideoEffect obamifyEffect,
+        ObamifyEffect obamifyEffect,
         LocalizationService loc,
         IVideoSink? sink = null,
         Action<Action>? dispatchToUi = null,
@@ -51,6 +53,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _pipeline = pipeline;
         _spinEffect = spinEffect;
         _obamifyEffect = obamifyEffect;
+        _obamifyEffect.Strength = ObamaStrength;
         _loc = loc;
         _dispatch = dispatchToUi ?? (static a => a());
         _autoProbe = autoProbe;
@@ -165,6 +168,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowCropOverlay), nameof(ObamifyButtonText))]
     public partial bool IsObamified { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ObamaStrengthText))]
+    public partial double ObamaStrength { get; set; } = 1.0;
+
+    public string ObamaStrengthText => $"{(ObamaStrength * 100.0).ToString("F0", CultureInfo.InvariantCulture)}%";
+
+    partial void OnObamaStrengthChanged(double value)
+    {
+        if (_obamifyEffect is not null)
+            _obamifyEffect.Strength = value;
+    }
 
     [ObservableProperty]
     public partial bool CropLockAspect { get; set; } = true;
@@ -769,6 +784,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         CancelProbe();
         CancelRestartDebounce();
         _session.DisposeAsync().AsTask().GetAwaiter().GetResult();

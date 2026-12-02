@@ -65,6 +65,7 @@ public sealed partial class OmarchyThemeService : IDisposable
     private int _radius;
     private int _roundingInFlight;
     private int _roundingAgain;
+    private int _disposed;
     private readonly string? _hyprctlPath;
 
     public OmarchyThemeService(string? directory = null)
@@ -194,6 +195,9 @@ public sealed partial class OmarchyThemeService : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         _cts.Cancel();
         _cts.Dispose();
         _debounceTimer?.Dispose();
@@ -306,8 +310,12 @@ public sealed partial class OmarchyThemeService : IDisposable
         finally
         {
             Interlocked.Exchange(ref _roundingInFlight, 0);
-            if (Interlocked.Exchange(ref _roundingAgain, 0) == 1 && !_cts.IsCancellationRequested)
+            if (Interlocked.Exchange(ref _roundingAgain, 0) == 1 &&
+                Volatile.Read(ref _disposed) == 0 &&
+                !_cts.IsCancellationRequested)
+            {
                 _ = RefreshRoundingAsync();
+            }
         }
     }
 
