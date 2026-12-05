@@ -1,6 +1,5 @@
-using SlabCam.Core.Effects;
-using SlabCam.Core.Models;
 using SlabCam.Effects;
+using SlabCam.Models;
 using Xunit;
 
 namespace SlabCam.Tests;

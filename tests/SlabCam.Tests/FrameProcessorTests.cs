@@ -1,5 +1,5 @@
-using SlabCam.Core.Models;
-using SlabCam.Core.Processing;
+using SlabCam.Models;
+using SlabCam.Processing;
 using Xunit;
 
 namespace SlabCam.Tests;

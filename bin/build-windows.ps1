@@ -27,7 +27,7 @@ if (Test-Path -LiteralPath $zipPath) {
 New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
 
 Write-Host '==> Publishing self-contained SlabCam for win-x64...'
-$appProj = Join-Path (Join-Path (Join-Path $root 'src') 'SlabCam.App') 'SlabCam.App.csproj'
+$appProj = Join-Path (Join-Path (Join-Path $root 'src') 'SlabCam') 'SlabCam.csproj'
 & dotnet publish $appProj `
     -c Release `
     -r win-x64 `

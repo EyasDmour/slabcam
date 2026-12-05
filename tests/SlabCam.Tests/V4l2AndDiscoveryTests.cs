@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using SlabCam.Core.Discovery;
-using SlabCam.Core.Models;
-using SlabCam.Core.Sinks;
+using SlabCam.Discovery;
+using SlabCam.Models;
+using SlabCam.Sinks;
 using Xunit;
 
 namespace SlabCam.Tests;

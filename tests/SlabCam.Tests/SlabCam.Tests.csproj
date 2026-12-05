@@ -14,8 +14,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SlabCam.Core\SlabCam.Core.csproj" />
-    <ProjectReference Include="..\..\src\SlabCam.Effects\SlabCam.Effects.csproj" />
-    <ProjectReference Include="..\..\src\SlabCam.App\SlabCam.App.csproj" />
+    <ProjectReference Include="..\..\src\SlabCam\SlabCam.csproj" />
   </ItemGroup>
 </Project>

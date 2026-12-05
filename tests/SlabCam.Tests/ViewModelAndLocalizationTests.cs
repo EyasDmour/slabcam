@@ -1,11 +1,10 @@
 using System.Text.RegularExpressions;
-using SlabCam.App.Services;
-using SlabCam.App.ViewModels;
-using SlabCam.Core.Discovery;
-using SlabCam.Core.Effects;
-using SlabCam.Core.Models;
-using SlabCam.Core.Sinks;
+using SlabCam.Services;
+using SlabCam.ViewModels;
+using SlabCam.Discovery;
 using SlabCam.Effects;
+using SlabCam.Models;
+using SlabCam.Sinks;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -199,7 +198,7 @@ public sealed partial class ViewModelAndLocalizationTests
             Assert.Equal(enPlaceholders, daPlaceholders);
         }
 
-        string appDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam.App"));
+        string appDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam"));
         if (Directory.Exists(appDir))
         {
             HashSet<string> referencedKeys = new(StringComparer.Ordinal);

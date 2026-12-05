@@ -2,4 +2,4 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-dotnet build "$root/SlabCam.slnx" -c Release "$@"
+dotnet build "$root/src/SlabCam/SlabCam.csproj" -c Release "$@"

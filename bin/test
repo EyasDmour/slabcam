@@ -2,4 +2,4 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-dotnet test "$root/SlabCam.slnx" -c Release "$@"
+dotnet test "$root/tests/SlabCam.Tests/SlabCam.Tests.csproj" -c Release "$@"

@@ -4,10 +4,19 @@ Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Wi
 
 ## Architecture
 
-- **`SlabCam.Core`** — UI-agnostic scrcpy-server ADB socket protocol, `ffmpeg` YUV420p decoding, zero-allocation `FrameProcessor`, `IVideoEffect` / `EffectPipeline`, and native `V4l2VideoSink` (Linux `ioctl`) + `ObsVirtualCamSink` (Windows shared memory).
-- **`SlabCam.Effects`** — Self-contained video effect modules cleanly decoupled from streaming/UI, including **`SpinThatShitEffect`** (pure 2D ray-plane planar homography + Lambertian LUT shading emulating a 3D spinning camera plane) and **`ObamifyEffect`** (fast genetic pixel-swapper + fluid particle morph adapted from [Spu7Nix/obamify](https://github.com/Spu7Nix/obamify), MIT License).
-- **`SlabCam.App`** — Avalonia 12 + `CommunityToolkit.Mvvm` desktop GUI with compiled bindings, live optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, live Omarchy theme & Hyprland rounding sync, and JSON i18n (`en`, `da`).
-- **`SlabCam.Tests`** — xUnit unit tests covering frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, ViewModel behavior, theming, and localization parity.
+One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit test project in `tests/SlabCam.Tests/`. Every folder in `src/SlabCam/` mirrors its `SlabCam.*` namespace:
+
+| Folder | Responsibility |
+| --- | --- |
+| `Streaming/` | scrcpy-server ADB socket protocol and `ffmpeg` YUV420p decoding (`StreamSession`) |
+| `Processing/` | Zero-allocation crop/mirror/flip and YUV→BGRA preview conversion (`FrameProcessor`) |
+| `Effects/` | `IVideoEffect` / `EffectPipeline` plus the **`SpinThatShitEffect`** (2D ray-plane planar homography with Lambertian LUT shading) and **`ObamifyEffect`** (genetic pixel-swapper + fluid particle morph adapted from [Spu7Nix/obamify](https://github.com/Spu7Nix/obamify), MIT License) |
+| `Sinks/` | `V4l2VideoSink` (Linux `ioctl`) and `ObsVirtualCamSink` (Windows shared memory) |
+| `Discovery/`, `Platform/` | ADB device/camera parsing and bundled-tool lookup |
+| `ViewModels/`, `Views/`, `Controls/`, `Services/` | Avalonia 12 + `CommunityToolkit.Mvvm` GUI: compiled bindings, optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, live Omarchy theme & Hyprland rounding sync, JSON i18n (`en`, `da`) |
+| `Cli/` | `--spin-demo`, `--obamify-demo`, and `--live-smoke-test` entry points |
+
+`tests/SlabCam.Tests/` covers frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, ViewModel behavior, theming, and localization parity.
 
 ## Requirements
 
@@ -22,15 +31,15 @@ Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Wi
 
 ```bash
 ./bin/test                 # Build Release & run all xUnit tests
-dotnet run --project src/SlabCam.App -c Release
+dotnet run --project src/SlabCam -c Release
 ./bin/build-windows        # Cross-build portable win-x64 zip from Linux (or Git Bash on Windows)
 ```
 
 **Windows (PowerShell / CMD):**
 
 ```powershell
-dotnet test SlabCam.slnx -c Release
-dotnet run --project src\SlabCam.App -c Release
+dotnet test tests\SlabCam.Tests\SlabCam.Tests.csproj -c Release
+dotnet run --project src\SlabCam -c Release
 .\bin\build-windows.cmd    # Or: powershell -NoProfile -ExecutionPolicy Bypass -File .\bin\build-windows.ps1
 ```
 
