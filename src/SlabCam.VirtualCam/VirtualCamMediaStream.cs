@@ -551,10 +551,11 @@ public partial class VirtualCamMediaStream :
         }
 
         used2D = false;
-        pitch = isNv12 ? width : width * 4;
+        int linearPitch = isNv12 ? width : width * 4;
+        pitch = linearPitch;
         bufLen = (uint)(isNv12 ? width * height * 3 / 2 : width * height * 4);
         FrameReadResult result = default;
-        buffer.WithLock((ptr, _, _) => result = WriteFrameBytes((byte*)ptr, pitch, width, height, isNv12));
+        buffer.WithLock((ptr, _, _) => result = WriteFrameBytes((byte*)ptr, linearPitch, width, height, isNv12));
         buffer.SetCurrentLength(bufLen);
         return result;
     }
