@@ -68,6 +68,7 @@ public sealed partial class StreamSession : IAsyncDisposable
     public event Action? StreamStopped;
     public event Action<string>? StreamError;
     public event Action<double>? LiveFpsChanged;
+    public event Action<double>? LiveBandwidthMbpsChanged;
     public event Action<double>? ZoomSynced;
     public event PreviewFrameHandler? PreviewFrameReady;
 
@@ -220,6 +221,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         string serverErrorTail = string.Empty;
         bool forwardActive = false;
         bool sessionOpened = false;
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        CancellationToken attemptCt = attemptCts.Token;
 
         string GetErrorTail()
         {
@@ -348,9 +351,9 @@ public sealed partial class StreamSession : IAsyncDisposable
             };
 
             serverOutTask = DrainServerStreamAsync(
-                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, UpdateErrorTail, ct);
+                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, UpdateErrorTail, attemptCt);
             serverErrTask = DrainServerStreamAsync(
-                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, UpdateErrorTail, ct);
+                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, UpdateErrorTail, attemptCt);
 
             videoClient = await ConnectVideoAndReadDummyAsync(port, GetErrorTail, ct).ConfigureAwait(false);
             NetworkStream videoStream = videoClient.GetStream();
@@ -358,7 +361,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             controlClient = new TcpClient { NoDelay = true };
             await controlClient.ConnectAsync(IPAddress.Loopback, port, ct).ConfigureAwait(false);
             NetworkStream controlStream = controlClient.GetStream();
-            controlWriterTask = DrainControlChannelAsync(controlStream, _controlChannel!, ct);
+            controlWriterTask = DrainControlChannelAsync(controlStream, _controlChannel!, attemptCt);
 
             byte[] headerBuf = new byte[12];
             await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
@@ -368,6 +371,8 @@ public sealed partial class StreamSession : IAsyncDisposable
             FrameDimensions streamDims = default;
             byte[] pktBuf = new byte[1024 * 1024];
             Task? decodeTask = null;
+            long bwWindowStart = Stopwatch.GetTimestamp();
+            long bwBytes = 0;
 
             while (!ct.IsCancellationRequested)
             {
@@ -395,8 +400,8 @@ public sealed partial class StreamSession : IAsyncDisposable
                         if (ffmpegProc is null)
                         {
                             ffmpegProc = StartFfmpegDecoder(ffmpegBin);
-                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, UpdateErrorTail, ct);
-                            decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, ct), ct);
+                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, UpdateErrorTail, attemptCt);
+                            decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, attemptCt), attemptCt);
                         }
 
                         StreamStarted?.Invoke(streamDims);
@@ -414,6 +419,16 @@ public sealed partial class StreamSession : IAsyncDisposable
                     if (pktSize > 0)
                     {
                         await ReadExactAsync(videoStream, pktBuf.AsMemory(0, pktSize), ct).ConfigureAwait(false);
+                        bwBytes += pktSize;
+                        double bwElapsedSec = Stopwatch.GetElapsedTime(bwWindowStart).TotalSeconds;
+                        if (bwElapsedSec >= 1.0)
+                        {
+                            double mbps = (bwBytes * 8.0) / (bwElapsedSec * 1_000_000.0);
+                            bwBytes = 0;
+                            bwWindowStart = Stopwatch.GetTimestamp();
+                            LiveBandwidthMbpsChanged?.Invoke(mbps);
+                        }
+
                         if (ffmpegProc is { HasExited: false })
                         {
                             await ffmpegProc.StandardInput.BaseStream
@@ -472,6 +487,7 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         finally
         {
+            await attemptCts.CancelAsync().ConfigureAwait(false);
             _pipeline.ResetAll();
             controlClient?.Dispose();
             videoClient?.Dispose();

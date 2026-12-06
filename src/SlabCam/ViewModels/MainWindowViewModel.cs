@@ -62,6 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _session.StreamStopped += OnSessionStopped;
         _session.StreamError += OnSessionError;
         _session.LiveFpsChanged += fps => _dispatch(() => LiveFps = fps);
+        _session.LiveBandwidthMbpsChanged += mbps => _dispatch(() => LiveBandwidthMbps = mbps);
         _session.ZoomSynced += z => _dispatch(() =>
         {
             if (Math.Abs(Zoom - z) > 0.01)
@@ -133,6 +134,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusPillText))]
     public partial double LiveFps { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusPillText))]
+    public partial double LiveBandwidthMbps { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ZoomSliderPosition), nameof(ZoomLabelText), nameof(StatusPillText), nameof(IsUwHighlighted), nameof(IsOneXHighlighted), nameof(IsTeleHighlighted))]
@@ -315,13 +320,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice);
 
     public string StatusPillText => IsStreaming
-        ? _loc.Format("LIVE · %1×%2 · %3 fps · %4x · %5",
+        ? _loc.Format("LIVE · %1×%2 · %3 fps · %4 · %5x · %6",
             StreamWidth,
             StreamHeight,
             LiveFps.ToString("F0", CultureInfo.InvariantCulture),
+            FormatBandwidth(LiveBandwidthMbps),
             Zoom.ToString("F1", CultureInfo.InvariantCulture),
             VirtualDevice)
         : _loc["Starting…"];
+
+    internal static string FormatBandwidth(double mbps)
+    {
+        if (!double.IsFinite(mbps) || mbps <= 0.0005)
+            return "0.0 Mbps";
+
+        return mbps < 1.0
+            ? string.Create(CultureInfo.InvariantCulture, $"{mbps * 1000.0:F0} kbps")
+            : string.Create(CultureInfo.InvariantCulture, $"{mbps:F1} Mbps");
+    }
 
     public string ZoomLabelText => $"{Zoom.ToString("F2", CultureInfo.InvariantCulture)}x";
 
@@ -771,6 +787,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         StreamWidth = 0;
         StreamHeight = 0;
         LiveFps = 0.0;
+        LiveBandwidthMbps = 0.0;
         IsSpinning = false;
         IsObamified = false;
         HasFrame = false;

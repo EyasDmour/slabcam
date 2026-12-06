@@ -330,4 +330,35 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal("Target: Obama", vm.ObamifyTargetLabel);
         Assert.Null(obamify.CustomTarget);
     }
+
+    [Fact]
+    public void StatusPillIncludesFormattedBandwidth()
+    {
+        Assert.Equal("0.0 Mbps", MainWindowViewModel.FormatBandwidth(0.0));
+        Assert.Equal("0.0 Mbps", MainWindowViewModel.FormatBandwidth(double.NaN));
+        Assert.Equal("650 kbps", MainWindowViewModel.FormatBandwidth(0.65));
+        Assert.Equal("15.8 Mbps", MainWindowViewModel.FormatBandwidth(15.84));
+
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        vm.IsStreaming = true;
+        vm.StreamWidth = 1920;
+        vm.StreamHeight = 1080;
+        vm.LiveFps = 30;
+        vm.LiveBandwidthMbps = 15.84;
+
+        Assert.Equal("LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 1.0x · /dev/video2", vm.StatusPillText);
+    }
 }
