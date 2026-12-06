@@ -6,7 +6,8 @@ public sealed record SpinOptions(
     double FocalLength = 2.0,
     double Turns = 1.0,
     double MaxAxisZ = 0.45,
-    bool DrawCardRim = true)
+    bool DrawCardRim = true
+)
 {
     public static SpinOptions Default { get; } = new(TimeSpan.FromMilliseconds(1700));
 }

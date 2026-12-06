@@ -49,7 +49,8 @@ public sealed class EffectPipeline
         FrameDimensions dims,
         in FrameTransform transform,
         TimeSpan timestamp,
-        out bool anyEffectApplied)
+        out bool anyEffectApplied
+    )
     {
         anyEffectApplied = false;
         int frameBytes = dims.Yuv420Length;
@@ -63,7 +64,13 @@ public sealed class EffectPipeline
         }
         else
         {
-            _frameProcessor.TransformYuv420(rawSrcYuv420, dims, _baseBuffer.AsSpan(0, frameBytes), dims, transform);
+            _frameProcessor.TransformYuv420(
+                rawSrcYuv420,
+                dims,
+                _baseBuffer.AsSpan(0, frameBytes),
+                dims,
+                transform
+            );
             current = _baseBuffer.AsSpan(0, frameBytes);
         }
 

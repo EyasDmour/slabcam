@@ -14,7 +14,8 @@ namespace SlabCam.Effects;
 public sealed class ObamifyEffect(
     ObamifyOptions? options = null,
     TimeProvider? timeProvider = null,
-    bool runSolverSynchronously = false) : ITriggerableVideoEffect
+    bool runSolverSynchronously = false
+) : ITriggerableVideoEffect
 {
     private enum EffectPhase
     {
@@ -46,7 +47,11 @@ public sealed class ObamifyEffect(
     public double Strength
     {
         get => Volatile.Read(ref _strength);
-        set => Volatile.Write(ref _strength, double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : 1.0);
+        set =>
+            Volatile.Write(
+                ref _strength,
+                double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : 1.0
+            );
     }
 
     /// <summary>Optional custom target image (null = built-in Obama); applied on the next Obamify trigger.</summary>
@@ -112,7 +117,11 @@ public sealed class ObamifyEffect(
             ActiveChanged?.Invoke(false);
     }
 
-    public bool TryApply(ReadOnlySpan<byte> inputYuv420, Span<byte> outputYuv420, in EffectFrameContext context)
+    public bool TryApply(
+        ReadOnlySpan<byte> inputYuv420,
+        Span<byte> outputYuv420,
+        in EffectFrameContext context
+    )
     {
         EffectPhase phase;
         bool dimsMismatch = false;
@@ -142,7 +151,13 @@ public sealed class ObamifyEffect(
 
                 customTarget = _customTarget;
                 int gridSize = customTarget?.Size ?? _options.GridSize;
-                ObamifySolver.SampleYuv420Grid(_frozenFrame, _dims, gridSize, out sourceRgb, out sourceYuv);
+                ObamifySolver.SampleYuv420Grid(
+                    _frozenFrame,
+                    _dims,
+                    gridSize,
+                    out sourceRgb,
+                    out sourceYuv
+                );
                 _phase = EffectPhase.Solving;
                 gen = _generation;
 
@@ -170,7 +185,9 @@ public sealed class ObamifyEffect(
             {
                 sim = _sim;
                 long now = _timeProvider.GetTimestamp();
-                dt = _hasLastStep ? _timeProvider.GetElapsedTime(_lastStepTimestamp, now).TotalSeconds : 1.0 / 30.0;
+                dt = _hasLastStep
+                    ? _timeProvider.GetElapsedTime(_lastStepTimestamp, now).TotalSeconds
+                    : 1.0 / 30.0;
                 _lastStepTimestamp = now;
                 _hasLastStep = true;
             }
@@ -192,11 +209,29 @@ public sealed class ObamifyEffect(
             FrameDimensions dimsSnapshot = context.Dimensions;
             if (_runSolverSynchronously)
             {
-                RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, customTarget, solveCts!.Token);
+                RunSolve(
+                    gen,
+                    dimsSnapshot,
+                    sourceRgb!,
+                    sourceYuv!,
+                    solveOptions!,
+                    customTarget,
+                    solveCts!.Token
+                );
             }
             else
             {
-                _ = Task.Run(() => RunSolve(gen, dimsSnapshot, sourceRgb!, sourceYuv!, solveOptions!, customTarget, solveCts!.Token));
+                _ = Task.Run(() =>
+                    RunSolve(
+                        gen,
+                        dimsSnapshot,
+                        sourceRgb!,
+                        sourceYuv!,
+                        solveOptions!,
+                        customTarget,
+                        solveCts!.Token
+                    )
+                );
             }
             return true;
         }
@@ -234,7 +269,8 @@ public sealed class ObamifyEffect(
         byte[] sourceYuv,
         ObamifyOptions solveOptions,
         ObamifyTarget? customTarget,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         try
         {
@@ -244,7 +280,12 @@ public sealed class ObamifyEffect(
 
             lock (_gate)
             {
-                if (_generation != gen || _phase != EffectPhase.Solving || _dims != dims || ct.IsCancellationRequested)
+                if (
+                    _generation != gen
+                    || _phase != EffectPhase.Solving
+                    || _dims != dims
+                    || ct.IsCancellationRequested
+                )
                     return;
 
                 _sim = sim;

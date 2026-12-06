@@ -34,9 +34,15 @@ public static class LiveSmokeTestRunner
         var pipeline = new EffectPipeline([spin]);
         await using var session = new StreamSession(pipeline);
 
-        var startedTcs = new TaskCompletionSource<FrameDimensions>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstPreviewTcs = new TaskCompletionSource<FrameDimensions>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var spinDoneTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startedTcs = new TaskCompletionSource<FrameDimensions>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var firstPreviewTcs = new TaskCompletionSource<FrameDimensions>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var spinDoneTcs = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
 
         double lastFps = 0.0;
         double currentZoom = 1.0;
@@ -104,24 +110,31 @@ public static class LiveSmokeTestRunner
             InitialZoom: 1.0,
             ZoomMin: 0.6,
             ZoomMax: 30.0,
-            InitialTorch: false);
+            InitialTorch: false
+        );
 
         session.Start(config);
 
         using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await Task.WhenAll(startedTcs.Task, firstPreviewTcs.Task).WaitAsync(timeoutCts.Token);
 
-        Console.WriteLine("Testing live zoom (0.6x), crop, mirror, flip180 + SpinThatShitEffect...");
+        Console.WriteLine(
+            "Testing live zoom (0.6x), crop, mirror, flip180 + SpinThatShitEffect..."
+        );
         session.SetTargetZoom(0.6);
         currentZoom = 0.6;
-        session.UpdateLiveTransform(new FrameTransform(new CropRect(0.2, 0.2, 0.6, 0.6), Mirror: true, Flip180: true));
+        session.UpdateLiveTransform(
+            new FrameTransform(new CropRect(0.2, 0.2, 0.6, 0.6), Mirror: true, Flip180: true)
+        );
         spin.Trigger();
 
         await spinDoneTcs.Task.WaitAsync(timeoutCts.Token);
         await Task.Delay(500, timeoutCts.Token);
 
         await session.StopAsync();
-        Console.WriteLine($"Live smoke summary: previews={previewCount} lastFps={lastFps:F1} zoom={currentZoom:F2} error={errorMsg ?? "none"}");
+        Console.WriteLine(
+            $"Live smoke summary: previews={previewCount} lastFps={lastFps:F1} zoom={currentZoom:F2} error={errorMsg ?? "none"}"
+        );
         return string.IsNullOrEmpty(errorMsg) && previewCount > 0 && sawSpinStart ? 0 : 1;
     }
 }

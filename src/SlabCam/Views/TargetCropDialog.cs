@@ -19,9 +19,7 @@ public sealed class TargetCropDialog : Window
     private readonly SquareCropControl _cropControl;
 
     public TargetCropDialog()
-        : this(null, new LocalizationService("en"), 128)
-    {
-    }
+        : this(null, new LocalizationService("en"), 128) { }
 
     public TargetCropDialog(Bitmap? sourceBitmap, LocalizationService loc, int targetSize = 128)
     {
@@ -41,8 +39,14 @@ public sealed class TargetCropDialog : Window
         this.Bind(ForegroundProperty, this.GetResourceObservable("ThemeForegroundBrush"));
 
         _cropControl = new SquareCropControl();
-        _cropControl.Bind(SquareCropControl.AccentBrushProperty, this.GetResourceObservable("ThemeAccentBrush"));
-        _cropControl.Bind(SquareCropControl.AccentForegroundBrushProperty, this.GetResourceObservable("ThemeAccentForegroundBrush"));
+        _cropControl.Bind(
+            SquareCropControl.AccentBrushProperty,
+            this.GetResourceObservable("ThemeAccentBrush")
+        );
+        _cropControl.Bind(
+            SquareCropControl.AccentForegroundBrushProperty,
+            this.GetResourceObservable("ThemeAccentForegroundBrush")
+        );
 
         if (_sourceBitmap is not null)
             _cropControl.SourceBitmap = _sourceBitmap;
@@ -55,13 +59,12 @@ public sealed class TargetCropDialog : Window
     private Control BuildContent(LocalizationService loc)
     {
         var title = new TextBlock { FontSize = 16, FontWeight = FontWeight.Bold };
-        title.Bind(TextBlock.TextProperty, new Binding(nameof(LocalizationService.CropTargetTitle)));
+        title.Bind(
+            TextBlock.TextProperty,
+            new Binding(nameof(LocalizationService.CropTargetTitle))
+        );
 
-        var hint = new TextBlock
-        {
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-        };
+        var hint = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
         hint.Bind(TextBlock.TextProperty, new Binding(nameof(LocalizationService.CropTargetHint)));
         hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
@@ -79,10 +82,25 @@ public sealed class TargetCropDialog : Window
         frame.Bind(Border.BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
         frame.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
 
-        var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 8 };
-        buttons.Children.Add(SlabButton(nameof(LocalizationService.Reset), OnResetClicked, column: 0));
-        buttons.Children.Add(SlabButton(nameof(LocalizationService.Cancel), OnCancelClicked, column: 2));
-        buttons.Children.Add(SlabButton(nameof(LocalizationService.UseTarget), OnConfirmClicked, column: 3, primary: true));
+        var buttons = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+            ColumnSpacing = 8,
+        };
+        buttons.Children.Add(
+            SlabButton(nameof(LocalizationService.Reset), OnResetClicked, column: 0)
+        );
+        buttons.Children.Add(
+            SlabButton(nameof(LocalizationService.Cancel), OnCancelClicked, column: 2)
+        );
+        buttons.Children.Add(
+            SlabButton(
+                nameof(LocalizationService.UseTarget),
+                OnConfirmClicked,
+                column: 3,
+                primary: true
+            )
+        );
 
         var root = new Grid
         {
@@ -99,13 +117,14 @@ public sealed class TargetCropDialog : Window
         return root;
     }
 
-    private Button SlabButton(string contentKey, EventHandler<RoutedEventArgs> onClick, int column, bool primary = false)
+    private Button SlabButton(
+        string contentKey,
+        EventHandler<RoutedEventArgs> onClick,
+        int column,
+        bool primary = false
+    )
     {
-        var button = new Button
-        {
-            Focusable = false,
-            Classes = { "slab" },
-        };
+        var button = new Button { Focusable = false, Classes = { "slab" } };
         if (primary)
             button.Classes.Add("primary");
 
@@ -149,7 +168,11 @@ public sealed class TargetCropDialog : Window
             return;
         }
 
-        ObamifyTarget target = TargetImageProcessor.BuildTarget(_sourceBitmap, _cropControl.CropRectPx, _targetSize);
+        ObamifyTarget target = TargetImageProcessor.BuildTarget(
+            _sourceBitmap,
+            _cropControl.CropRectPx,
+            _targetSize
+        );
         Close(target);
     }
 }

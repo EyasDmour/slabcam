@@ -42,7 +42,8 @@ public static unsafe class VirtualCamFrameBlitter
         int srcWidth,
         int srcHeight,
         int dstWidth,
-        int dstHeight)
+        int dstHeight
+    )
     {
         if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0)
             return (0, 0, dstWidth & ~1, dstHeight & ~1);
@@ -75,27 +76,51 @@ public static unsafe class VirtualCamFrameBlitter
         byte* dst,
         int dstPitch,
         int dstWidth,
-        int dstHeight)
+        int dstHeight
+    )
     {
-        if (src == null || dst == null || srcWidth <= 1 || srcHeight <= 1 || dstWidth <= 1 || dstHeight <= 1 || dstPitch < dstWidth)
+        if (
+            src == null
+            || dst == null
+            || srcWidth <= 1
+            || srcHeight <= 1
+            || dstWidth <= 1
+            || dstHeight <= 1
+            || dstPitch < dstWidth
+        )
             return;
 
         // Fast exact-match path: row-by-row memcpy directly into Frame Server buffer.
         if (srcWidth == dstWidth && srcHeight == dstHeight)
         {
             for (int y = 0; y < dstHeight; y++)
-                Buffer.MemoryCopy(src + (long)y * srcWidth, dst + (long)y * dstPitch, dstPitch, dstWidth);
+                Buffer.MemoryCopy(
+                    src + (long)y * srcWidth,
+                    dst + (long)y * dstPitch,
+                    dstPitch,
+                    dstWidth
+                );
 
             byte* srcUv = src + (long)srcWidth * srcHeight;
             byte* dstUv = dst + (long)dstHeight * dstPitch;
             int uvHeight = dstHeight / 2;
             for (int y = 0; y < uvHeight; y++)
-                Buffer.MemoryCopy(srcUv + (long)y * srcWidth, dstUv + (long)y * dstPitch, dstPitch, dstWidth);
+                Buffer.MemoryCopy(
+                    srcUv + (long)y * srcWidth,
+                    dstUv + (long)y * dstPitch,
+                    dstPitch,
+                    dstWidth
+                );
             return;
         }
 
         // Aspect-preserving letterbox/pillarbox scaling.
-        var (offX, offY, drawW, drawH) = ComputeEvenFitRect(srcWidth, srcHeight, dstWidth, dstHeight);
+        var (offX, offY, drawW, drawH) = ComputeEvenFitRect(
+            srcWidth,
+            srcHeight,
+            dstWidth,
+            dstHeight
+        );
 
         if (offX > 0 || offY > 0 || drawW < dstWidth || drawH < dstHeight)
             WriteStandbyNv12(dst, dstPitch, dstWidth, dstHeight);
@@ -146,12 +171,25 @@ public static unsafe class VirtualCamFrameBlitter
         byte* dst,
         int dstPitch,
         int dstWidth,
-        int dstHeight)
+        int dstHeight
+    )
     {
-        if (src == null || dst == null || srcWidth <= 1 || srcHeight <= 1 || dstWidth <= 1 || dstHeight <= 1)
+        if (
+            src == null
+            || dst == null
+            || srcWidth <= 1
+            || srcHeight <= 1
+            || dstWidth <= 1
+            || dstHeight <= 1
+        )
             return;
 
-        var (offX, offY, drawW, drawH) = ComputeEvenFitRect(srcWidth, srcHeight, dstWidth, dstHeight);
+        var (offX, offY, drawW, drawH) = ComputeEvenFitRect(
+            srcWidth,
+            srcHeight,
+            dstWidth,
+            dstHeight
+        );
 
         if (offX > 0 || offY > 0 || drawW < dstWidth || drawH < dstHeight)
             WriteStandbyRgb32(dst, dstPitch, dstWidth, dstHeight);

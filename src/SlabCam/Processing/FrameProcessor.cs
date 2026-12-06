@@ -56,14 +56,20 @@ public sealed class FrameProcessor
         FrameDimensions srcSize,
         Span<byte> dst,
         FrameDimensions dstSize,
-        in FrameTransform transform)
+        in FrameTransform transform
+    )
     {
         if (!srcSize.IsValid || !dstSize.IsValid)
             return;
         if (src.Length < srcSize.Yuv420Length || dst.Length < dstSize.Yuv420Length)
             return;
 
-        CropRect crop = CropRect.Clamped(transform.Crop.X, transform.Crop.Y, transform.Crop.W, transform.Crop.H);
+        CropRect crop = CropRect.Clamped(
+            transform.Crop.X,
+            transform.Crop.Y,
+            transform.Crop.W,
+            transform.Crop.H
+        );
         if (crop.IsFullFrame && !transform.Mirror && !transform.Flip180 && srcSize == dstSize)
         {
             src[..srcSize.Yuv420Length].CopyTo(dst);
@@ -102,16 +108,32 @@ public sealed class FrameProcessor
                 return;
             }
 
-            if (_cachedTfSrc != srcSize ||
-                _cachedTfDst != dstSize ||
-                !_cachedTfCrop.Equals(crop) ||
-                _cachedTfFlipX != flipX ||
-                _cachedTfFlipY != flipY)
+            if (
+                _cachedTfSrc != srcSize
+                || _cachedTfDst != dstSize
+                || !_cachedTfCrop.Equals(crop)
+                || _cachedTfFlipX != flipX
+                || _cachedTfFlipY != flipY
+            )
             {
                 BuildIndexMap(ref _mapX, dstSize.Width, crop.X, crop.W, flipX, srcSize.Width);
                 BuildIndexMap(ref _mapY, dstSize.Height, crop.Y, crop.H, flipY, srcSize.Height);
-                BuildIndexMap(ref _mapCx, dstSize.ChromaWidth, crop.X, crop.W, flipX, srcSize.ChromaWidth);
-                BuildIndexMap(ref _mapCy, dstSize.ChromaHeight, crop.Y, crop.H, flipY, srcSize.ChromaHeight);
+                BuildIndexMap(
+                    ref _mapCx,
+                    dstSize.ChromaWidth,
+                    crop.X,
+                    crop.W,
+                    flipX,
+                    srcSize.ChromaWidth
+                );
+                BuildIndexMap(
+                    ref _mapCy,
+                    dstSize.ChromaHeight,
+                    crop.Y,
+                    crop.H,
+                    flipY,
+                    srcSize.ChromaHeight
+                );
                 _cachedTfSrc = srcSize;
                 _cachedTfDst = dstSize;
                 _cachedTfCrop = crop;
@@ -125,13 +147,32 @@ public sealed class FrameProcessor
             fixed (int* mcy = _mapCy)
             {
                 CopyPlaneMapped(srcY, srcSize.Width, dstY, dstSize.Width, dstSize.Height, mx, my);
-                CopyPlaneMapped(srcU, srcSize.ChromaWidth, dstU, dstSize.ChromaWidth, dstSize.ChromaHeight, mcx, mcy);
-                CopyPlaneMapped(srcV, srcSize.ChromaWidth, dstV, dstSize.ChromaWidth, dstSize.ChromaHeight, mcx, mcy);
+                CopyPlaneMapped(
+                    srcU,
+                    srcSize.ChromaWidth,
+                    dstU,
+                    dstSize.ChromaWidth,
+                    dstSize.ChromaHeight,
+                    mcx,
+                    mcy
+                );
+                CopyPlaneMapped(
+                    srcV,
+                    srcSize.ChromaWidth,
+                    dstV,
+                    dstSize.ChromaWidth,
+                    dstSize.ChromaHeight,
+                    mcx,
+                    mcy
+                );
             }
         }
     }
 
-    public static FrameDimensions ComputePreviewDimensions(FrameDimensions srcSize, int maxDim = 960)
+    public static FrameDimensions ComputePreviewDimensions(
+        FrameDimensions srcSize,
+        int maxDim = 960
+    )
     {
         if (!srcSize.IsValid || maxDim <= 0)
             return default;
@@ -151,10 +192,15 @@ public sealed class FrameProcessor
         Span<byte> dstBgra32,
         bool mirror,
         bool flip180,
-        int maxDim = 960)
+        int maxDim = 960
+    )
     {
         FrameDimensions outSize = ComputePreviewDimensions(srcSize, maxDim);
-        if (!outSize.IsValid || srcYuv420.Length < srcSize.Yuv420Length || dstBgra32.Length < outSize.Width * outSize.Height * 4)
+        if (
+            !outSize.IsValid
+            || srcYuv420.Length < srcSize.Yuv420Length
+            || dstBgra32.Length < outSize.Width * outSize.Height * 4
+        )
             return default;
 
         bool flipX = mirror ^ flip180;
@@ -164,10 +210,12 @@ public sealed class FrameProcessor
         int outW = outSize.Width;
         int outH = outSize.Height;
 
-        if (_cachedPreviewSrc != srcSize ||
-            _cachedPreviewOut != outSize ||
-            _cachedPreviewFlipX != flipX ||
-            _cachedPreviewFlipY != flipY)
+        if (
+            _cachedPreviewSrc != srcSize
+            || _cachedPreviewOut != outSize
+            || _cachedPreviewFlipX != flipX
+            || _cachedPreviewFlipY != flipY
+        )
         {
             BuildIndexMap(ref _previewMapX, outW, 0.0, 1.0, flipX, srcSize.Width);
             BuildIndexMap(ref _previewMapY, outH, 0.0, 1.0, flipY, srcSize.Height);
@@ -207,17 +255,34 @@ public sealed class FrameProcessor
             byte* srcU = srcPtr + srcSize.YPlaneLength;
             byte* srcV = srcU + srcSize.ChromaPlaneLength;
 
-            int strips = outH >= 128 && Environment.ProcessorCount > 1
-                ? Math.Min(Environment.ProcessorCount, 8)
-                : 1;
+            int strips =
+                outH >= 128 && Environment.ProcessorCount > 1
+                    ? Math.Min(Environment.ProcessorCount, 8)
+                    : 1;
 
             if (strips == 1)
             {
                 ConvertPreviewRows(
-                    srcY, srcU, srcV, srcW, srcCw,
-                    dstPtr, outW, 0, outH,
-                    mx, my, mcx, mcy,
-                    yTbl, rvTbl, guTbl, gvTbl, buTbl, clampLut);
+                    srcY,
+                    srcU,
+                    srcV,
+                    srcW,
+                    srcCw,
+                    dstPtr,
+                    outW,
+                    0,
+                    outH,
+                    mx,
+                    my,
+                    mcx,
+                    mcy,
+                    yTbl,
+                    rvTbl,
+                    guTbl,
+                    gvTbl,
+                    buTbl,
+                    clampLut
+                );
             }
             else
             {
@@ -244,11 +309,26 @@ public sealed class FrameProcessor
                         return;
                     int yEnd = Math.Min(outH, yStart + rowsPerStrip);
                     ConvertPreviewRows(
-                        (byte*)srcYAddr, (byte*)srcUAddr, (byte*)srcVAddr, srcW, srcCw,
-                        (byte*)dstAddr, outW, yStart, yEnd,
-                        (int*)mxAddr, (int*)myAddr, (int*)mcxAddr, (int*)mcyAddr,
-                        (int*)yTblAddr, (int*)rvTblAddr, (int*)guTblAddr, (int*)gvTblAddr, (int*)buTblAddr,
-                        (byte*)clampAddr);
+                        (byte*)srcYAddr,
+                        (byte*)srcUAddr,
+                        (byte*)srcVAddr,
+                        srcW,
+                        srcCw,
+                        (byte*)dstAddr,
+                        outW,
+                        yStart,
+                        yEnd,
+                        (int*)mxAddr,
+                        (int*)myAddr,
+                        (int*)mcxAddr,
+                        (int*)mcyAddr,
+                        (int*)yTblAddr,
+                        (int*)rvTblAddr,
+                        (int*)guTblAddr,
+                        (int*)gvTblAddr,
+                        (int*)buTblAddr,
+                        (byte*)clampAddr
+                    );
                 });
             }
         }
@@ -275,7 +355,8 @@ public sealed class FrameProcessor
         int* guTbl,
         int* gvTbl,
         int* buTbl,
-        byte* clampLut)
+        byte* clampLut
+    )
     {
         for (int dy = yStart; dy < yEnd; dy++)
         {
@@ -302,7 +383,14 @@ public sealed class FrameProcessor
         }
     }
 
-    private static void BuildIndexMap(ref int[] map, int dstLen, double cropStart, double cropSpan, bool reverse, int srcLen)
+    private static void BuildIndexMap(
+        ref int[] map,
+        int dstLen,
+        double cropStart,
+        double cropSpan,
+        bool reverse,
+        int srcLen
+    )
     {
         if (map.Length < dstLen)
             map = new int[dstLen];
@@ -320,14 +408,20 @@ public sealed class FrameProcessor
 
     private static unsafe void CopyPlaneFlipY(byte* srcPlane, byte* dstPlane, int width, int height)
     {
-        int strips = height >= 128 && Environment.ProcessorCount > 1
-            ? Math.Min(Environment.ProcessorCount, 8)
-            : 1;
+        int strips =
+            height >= 128 && Environment.ProcessorCount > 1
+                ? Math.Min(Environment.ProcessorCount, 8)
+                : 1;
 
         if (strips == 1)
         {
             for (int dy = 0; dy < height; dy++)
-                Buffer.MemoryCopy(srcPlane + (height - 1 - dy) * width, dstPlane + dy * width, width, width);
+                Buffer.MemoryCopy(
+                    srcPlane + (height - 1 - dy) * width,
+                    dstPlane + dy * width,
+                    width,
+                    width
+                );
             return;
         }
 
@@ -347,11 +441,18 @@ public sealed class FrameProcessor
         });
     }
 
-    private static unsafe void CopyPlaneFlipX(byte* srcPlane, byte* dstPlane, int width, int height, bool flipY)
+    private static unsafe void CopyPlaneFlipX(
+        byte* srcPlane,
+        byte* dstPlane,
+        int width,
+        int height,
+        bool flipY
+    )
     {
-        int strips = height >= 128 && Environment.ProcessorCount > 1
-            ? Math.Min(Environment.ProcessorCount, 8)
-            : 1;
+        int strips =
+            height >= 128 && Environment.ProcessorCount > 1
+                ? Math.Min(Environment.ProcessorCount, 8)
+                : 1;
 
         if (strips == 1)
         {
@@ -379,7 +480,8 @@ public sealed class FrameProcessor
         int height,
         int yStart,
         int yEnd,
-        bool flipY)
+        bool flipY
+    )
     {
         int lastCol = width - 1;
         for (int dy = yStart; dy < yEnd; dy++)
@@ -399,11 +501,13 @@ public sealed class FrameProcessor
         int dstW,
         int dstH,
         int* mapX,
-        int* mapY)
+        int* mapY
+    )
     {
-        int strips = dstH >= 128 && Environment.ProcessorCount > 1
-            ? Math.Min(Environment.ProcessorCount, 8)
-            : 1;
+        int strips =
+            dstH >= 128 && Environment.ProcessorCount > 1
+                ? Math.Min(Environment.ProcessorCount, 8)
+                : 1;
 
         if (strips == 1)
         {
@@ -423,8 +527,15 @@ public sealed class FrameProcessor
                 return;
             int yEnd = Math.Min(dstH, yStart + rowsPerStrip);
             CopyPlaneMappedRows(
-                (byte*)srcAddr, srcStride, (byte*)dstAddr, dstW, yStart, yEnd,
-                (int*)mxAddr, (int*)myAddr);
+                (byte*)srcAddr,
+                srcStride,
+                (byte*)dstAddr,
+                dstW,
+                yStart,
+                yEnd,
+                (int*)mxAddr,
+                (int*)myAddr
+            );
         });
     }
 
@@ -436,7 +547,8 @@ public sealed class FrameProcessor
         int yStart,
         int yEnd,
         int* mapX,
-        int* mapY)
+        int* mapY
+    )
     {
         for (int dy = yStart; dy < yEnd; dy++)
         {

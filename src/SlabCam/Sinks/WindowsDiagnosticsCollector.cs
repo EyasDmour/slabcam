@@ -17,38 +17,59 @@ public static class WindowsDiagnosticsCollector
     {
         error = null;
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        string outDir = !string.IsNullOrWhiteSpace(desktop) && Directory.Exists(desktop)
-            ? desktop
-            : Environment.CurrentDirectory;
+        string outDir =
+            !string.IsNullOrWhiteSpace(desktop) && Directory.Exists(desktop)
+                ? desktop
+                : Environment.CurrentDirectory;
 
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         zipPath = Path.Combine(outDir, $"SlabCam-Diagnostics-{stamp}.zip");
 
         try
         {
-            using FileStream zipStream = new(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+            using FileStream zipStream = new(
+                zipPath,
+                FileMode.Create,
+                FileAccess.ReadWrite,
+                FileShare.None
+            );
             using ZipArchive archive = new(zipStream, ZipArchiveMode.Create);
 
             // 1. Write system-info.txt snapshot.
-            ZipArchiveEntry infoEntry = archive.CreateEntry("system-info.txt", CompressionLevel.Optimal);
+            ZipArchiveEntry infoEntry = archive.CreateEntry(
+                "system-info.txt",
+                CompressionLevel.Optimal
+            );
             using (StreamWriter sw = new(infoEntry.Open(), new UTF8Encoding(false)))
             {
                 sw.WriteLine($"Generated: {DateTime.Now:O}");
-                sw.WriteLine($"OS: {Environment.OSVersion} (Win11+={WindowsVirtualCamInstaller.IsWindows11OrGreater()})");
-                sw.WriteLine($"64BitOS={Environment.Is64BitOperatingSystem} 64BitProc={Environment.Is64BitProcess}");
+                sw.WriteLine(
+                    $"OS: {Environment.OSVersion} (Win11+={WindowsVirtualCamInstaller.IsWindows11OrGreater()})"
+                );
+                sw.WriteLine(
+                    $"64BitOS={Environment.Is64BitOperatingSystem} 64BitProc={Environment.Is64BitProcess}"
+                );
                 sw.WriteLine($"User: {Environment.UserDomainName}\\{Environment.UserName}");
                 sw.WriteLine($"ProcessPath: {Environment.ProcessPath ?? "<null>"}");
                 sw.WriteLine($"BaseDirectory: {AppContext.BaseDirectory}");
-                sw.WriteLine($"RegisteredDllPath: {WindowsVirtualCamInstaller.GetRegisteredDllPath() ?? "<none>"}");
-                sw.WriteLine($"BundledDllPath: {WindowsVirtualCamInstaller.FindBundledVirtualCamDll() ?? "<none>"}");
+                sw.WriteLine(
+                    $"RegisteredDllPath: {WindowsVirtualCamInstaller.GetRegisteredDllPath() ?? "<none>"}"
+                );
+                sw.WriteLine(
+                    $"BundledDllPath: {WindowsVirtualCamInstaller.FindBundledVirtualCamDll() ?? "<none>"}"
+                );
                 if (File.Exists(VirtualCamProtocol.InstalledDllPath))
                 {
                     var fi = new FileInfo(VirtualCamProtocol.InstalledDllPath);
-                    sw.WriteLine($"InstalledDll: {fi.FullName} size={fi.Length} sha256={WindowsVirtualCamInstaller.ComputeFileSha256(fi.FullName)}");
+                    sw.WriteLine(
+                        $"InstalledDll: {fi.FullName} size={fi.Length} sha256={WindowsVirtualCamInstaller.ComputeFileSha256(fi.FullName)}"
+                    );
                 }
                 else
                 {
-                    sw.WriteLine($"InstalledDll: <missing at {VirtualCamProtocol.InstalledDllPath}>");
+                    sw.WriteLine(
+                        $"InstalledDll: <missing at {VirtualCamProtocol.InstalledDllPath}>"
+                    );
                 }
 
                 sw.WriteLine();
@@ -57,12 +78,36 @@ public static class WindowsDiagnosticsCollector
 
                 if (OperatingSystem.IsWindows())
                 {
-                    WriteCommandSection(sw, "Registry CLSID", "reg", ["query", $@"HKLM\Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}", "/s"]);
-                    WriteCommandSection(sw, "ACL InstalledDllDir", "icacls", [VirtualCamProtocol.InstalledDllDir]);
-                    WriteCommandSection(sw, "ACL ProgramDataDir", "icacls", [VirtualCamProtocol.ProgramDataDir]);
+                    WriteCommandSection(
+                        sw,
+                        "Registry CLSID",
+                        "reg",
+                        [
+                            "query",
+                            $@"HKLM\Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}",
+                            "/s",
+                        ]
+                    );
+                    WriteCommandSection(
+                        sw,
+                        "ACL InstalledDllDir",
+                        "icacls",
+                        [VirtualCamProtocol.InstalledDllDir]
+                    );
+                    WriteCommandSection(
+                        sw,
+                        "ACL ProgramDataDir",
+                        "icacls",
+                        [VirtualCamProtocol.ProgramDataDir]
+                    );
                     WriteCommandSection(sw, "ACL LogsDir", "icacls", [VirtualCamProtocol.LogsDir]);
                     WriteCommandSection(sw, "Service FrameServer", "sc", ["query", "FrameServer"]);
-                    WriteCommandSection(sw, "Service FrameServerMonitor", "sc", ["query", "FrameServerMonitor"]);
+                    WriteCommandSection(
+                        sw,
+                        "Service FrameServerMonitor",
+                        "sc",
+                        ["query", "FrameServerMonitor"]
+                    );
                 }
 
                 string adb = ToolPaths.FindBundledTool("adb");
@@ -73,9 +118,21 @@ public static class WindowsDiagnosticsCollector
             // 2. Include Frame Server, app, temp, and AppLog files from all supported locations.
             HashSet<string> added = new(StringComparer.OrdinalIgnoreCase);
             AddLogsFromDir(archive, VirtualCamProtocol.LogsDir, "logs", added);
-            AddLogsFromDir(archive, Path.Combine(Path.GetTempPath(), "SlabCam", "logs"), "temp-logs", added);
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            AddLogsFromDir(archive, Path.Combine(localAppData, "SlabCam", "logs"), "app-logs", added);
+            AddLogsFromDir(
+                archive,
+                Path.Combine(Path.GetTempPath(), "SlabCam", "logs"),
+                "temp-logs",
+                added
+            );
+            string localAppData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData
+            );
+            AddLogsFromDir(
+                archive,
+                Path.Combine(localAppData, "SlabCam", "logs"),
+                "app-logs",
+                added
+            );
 
             return true;
         }
@@ -86,7 +143,12 @@ public static class WindowsDiagnosticsCollector
         }
     }
 
-    private static void AddLogsFromDir(ZipArchive archive, string dir, string prefix, HashSet<string> added)
+    private static void AddLogsFromDir(
+        ZipArchive archive,
+        string dir,
+        string prefix,
+        HashSet<string> added
+    )
     {
         if (!Directory.Exists(dir))
             return;
@@ -99,7 +161,12 @@ public static class WindowsDiagnosticsCollector
 
             try
             {
-                using FileStream src = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using FileStream src = new(
+                    file,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete
+                );
                 ZipArchiveEntry entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
                 using Stream dst = entry.Open();
                 src.CopyTo(dst);
@@ -119,7 +186,12 @@ public static class WindowsDiagnosticsCollector
 
         try
         {
-            using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using FileStream fs = new(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete
+            );
             byte[] buf = new byte[sizeof(VirtualCamSharedHeader)];
             int read = fs.Read(buf, 0, buf.Length);
             if (read < buf.Length)
@@ -128,10 +200,14 @@ public static class WindowsDiagnosticsCollector
             fixed (byte* p = buf)
             {
                 VirtualCamSharedHeader h = *(VirtualCamSharedHeader*)p;
-                double hbAgeMs = (DateTime.UtcNow.Ticks - h.HeartbeatUtcTicks) / (double)TimeSpan.TicksPerMillisecond;
-                return string.Create(CultureInfo.InvariantCulture,
-                    $"fileSize={fs.Length} magic=0x{h.Magic:X8} ver={h.Version} state={h.State} dims={h.Width}x{h.Height} " +
-                    $"fps={h.FpsNum}/{h.FpsDen} seq={h.FrameSeq} hbAgeMs={hbAgeMs:F1}");
+                double hbAgeMs =
+                    (DateTime.UtcNow.Ticks - h.HeartbeatUtcTicks)
+                    / (double)TimeSpan.TicksPerMillisecond;
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"fileSize={fs.Length} magic=0x{h.Magic:X8} ver={h.Version} state={h.State} dims={h.Width}x{h.Height} "
+                        + $"fps={h.FpsNum}/{h.FpsDen} seq={h.FrameSeq} hbAgeMs={hbAgeMs:F1}"
+                );
             }
         }
         catch (Exception ex)
@@ -140,7 +216,12 @@ public static class WindowsDiagnosticsCollector
         }
     }
 
-    private static void WriteCommandSection(StreamWriter sw, string title, string exe, string[] args)
+    private static void WriteCommandSection(
+        StreamWriter sw,
+        string title,
+        string exe,
+        string[] args
+    )
     {
         sw.WriteLine();
         sw.WriteLine($"=== {title} ({exe} {string.Join(' ', args)}) ===");

@@ -18,7 +18,11 @@ public interface IVideoEffect
     /// Applies the effect to <paramref name="inputYuv420"/>, writing the result into
     /// <paramref name="outputYuv420"/>. Returns true when outputYuv420 was populated.
     /// </summary>
-    bool TryApply(ReadOnlySpan<byte> inputYuv420, Span<byte> outputYuv420, in EffectFrameContext context);
+    bool TryApply(
+        ReadOnlySpan<byte> inputYuv420,
+        Span<byte> outputYuv420,
+        in EffectFrameContext context
+    );
 }
 
 public interface ITriggerableVideoEffect : IVideoEffect

@@ -5,7 +5,8 @@ namespace SlabCam.Effects;
 public sealed class SpinThatShitEffect(
     SpinOptions? options = null,
     TimeProvider? timeProvider = null,
-    Random? random = null) : ITriggerableVideoEffect
+    Random? random = null
+) : ITriggerableVideoEffect
 {
     private readonly SpinOptions _options = options ?? SpinOptions.Default;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -60,10 +61,16 @@ public sealed class SpinThatShitEffect(
             ActiveChanged?.Invoke(false);
     }
 
-    public bool TryApply(ReadOnlySpan<byte> inputYuv420, Span<byte> outputYuv420, in EffectFrameContext context)
+    public bool TryApply(
+        ReadOnlySpan<byte> inputYuv420,
+        Span<byte> outputYuv420,
+        in EffectFrameContext context
+    )
     {
         double progress;
-        double ax, ay, az;
+        double ax,
+            ay,
+            az;
 
         lock (_gate)
         {
@@ -93,7 +100,16 @@ public sealed class SpinThatShitEffect(
             return false;
         }
 
-        SpinMath.RenderSpinYuv420(inputYuv420, outputYuv420, context.Dimensions, progress, ax, ay, az, _options);
+        SpinMath.RenderSpinYuv420(
+            inputYuv420,
+            outputYuv420,
+            context.Dimensions,
+            progress,
+            ax,
+            ay,
+            az,
+            _options
+        );
         return true;
     }
 }

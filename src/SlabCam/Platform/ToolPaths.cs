@@ -6,9 +6,11 @@ public static class ToolPaths
 {
     public static string FindBundledTool(string name)
     {
-        string exeName = OperatingSystem.IsWindows() && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            ? name + ".exe"
-            : name;
+        string exeName =
+            OperatingSystem.IsWindows()
+            && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? name + ".exe"
+                : name;
 
         foreach (string baseDir in GetBaseDirectories())
         {
@@ -79,7 +81,10 @@ public static class ToolPaths
             AddUniqueDir(dirs, Path.GetDirectoryName(processPath));
             try
             {
-                FileSystemInfo? resolved = File.ResolveLinkTarget(processPath, returnFinalTarget: true);
+                FileSystemInfo? resolved = File.ResolveLinkTarget(
+                    processPath,
+                    returnFinalTarget: true
+                );
                 if (resolved is not null)
                     AddUniqueDir(dirs, Path.GetDirectoryName(resolved.FullName));
             }
@@ -117,7 +122,12 @@ public static class ToolPaths
         if (string.IsNullOrEmpty(pathEnv))
             return string.Empty;
 
-        foreach (string segment in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (
+            string segment in pathEnv.Split(
+                Path.PathSeparator,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            )
+        )
         {
             string candidate = Path.Combine(segment, exeName);
             if (File.Exists(candidate))

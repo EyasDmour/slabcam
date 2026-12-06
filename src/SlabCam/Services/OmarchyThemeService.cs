@@ -22,20 +22,23 @@ public sealed record ThemePalette(
     Color Red,
     Color Green,
     bool IsLight,
-    int Radius)
+    int Radius
+)
 {
-    public static ThemePalette Fallback { get; } = new(
-        Accent: Color.Parse("#FFD60A"),
-        AccentForeground: Colors.Black,
-        Background: Color.Parse("#0e0e10"),
-        Surface: Color.Parse("#141418"),
-        Foreground: Color.Parse("#e6e6e9"),
-        Muted: Color.Parse("#8f8fa0"),
-        Selection: Color.Parse("#3a3a40"),
-        Red: Color.Parse("#f7768e"),
-        Green: Color.Parse("#9ece6a"),
-        IsLight: false,
-        Radius: 4);
+    public static ThemePalette Fallback { get; } =
+        new(
+            Accent: Color.Parse("#FFD60A"),
+            AccentForeground: Colors.Black,
+            Background: Color.Parse("#0e0e10"),
+            Surface: Color.Parse("#141418"),
+            Foreground: Color.Parse("#e6e6e9"),
+            Muted: Color.Parse("#8f8fa0"),
+            Selection: Color.Parse("#3a3a40"),
+            Red: Color.Parse("#f7768e"),
+            Green: Color.Parse("#9ece6a"),
+            IsLight: false,
+            Radius: 4
+        );
 }
 
 public sealed partial class OmarchyThemeService : IDisposable
@@ -76,7 +79,11 @@ public sealed partial class OmarchyThemeService : IDisposable
             : directory;
 
         string? hyprSig = Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE");
-        if (string.IsNullOrEmpty(directory) && !string.IsNullOrEmpty(hyprSig) && OperatingSystem.IsLinux())
+        if (
+            string.IsNullOrEmpty(directory)
+            && !string.IsNullOrEmpty(hyprSig)
+            && OperatingSystem.IsLinux()
+        )
         {
             _hyprctlPath = SlabCam.Platform.ToolPaths.FindBundledTool("hyprctl");
             string? xdgRuntime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -141,9 +148,15 @@ public sealed partial class OmarchyThemeService : IDisposable
             }
         }
 
-        string mode = modes.GetValueOrDefault("mode") ?? modes.GetValueOrDefault("theme_type") ?? string.Empty;
+        string mode = modes.GetValueOrDefault("mode")
+            ?? modes.GetValueOrDefault("theme_type")
+            ?? string.Empty;
         string? folder = Path.GetDirectoryName(path);
-        if (string.IsNullOrEmpty(mode) && !string.IsNullOrEmpty(folder) && File.Exists(Path.Combine(folder, "light.mode")))
+        if (
+            string.IsNullOrEmpty(mode)
+            && !string.IsNullOrEmpty(folder)
+            && File.Exists(Path.Combine(folder, "light.mode"))
+        )
             mode = "light";
 
         Color bg = parsed.GetValueOrDefault("background", ThemePalette.Fallback.Background);
@@ -169,7 +182,8 @@ public sealed partial class OmarchyThemeService : IDisposable
             Red: parsed.GetValueOrDefault("red", ThemePalette.Fallback.Red),
             Green: parsed.GetValueOrDefault("green", ThemePalette.Fallback.Green),
             IsLight: isLight,
-            Radius: radius);
+            Radius: radius
+        );
     }
 
     public static void ApplyToApplication(Application app, ThemePalette palette)
@@ -221,11 +235,7 @@ public sealed partial class OmarchyThemeService : IDisposable
     private void ArmWatchers()
     {
         ClearWatchers();
-        string[] candidates =
-        [
-            _directory,
-            Path.Combine(_directory, "theme"),
-        ];
+        string[] candidates = [_directory, Path.Combine(_directory, "theme")];
         foreach (string dir in candidates.Distinct(StringComparer.Ordinal))
         {
             if (!Directory.Exists(dir))
@@ -234,7 +244,10 @@ public sealed partial class OmarchyThemeService : IDisposable
             {
                 var w = new FileSystemWatcher(dir)
                 {
-                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                    NotifyFilter =
+                        NotifyFilters.LastWrite
+                        | NotifyFilters.FileName
+                        | NotifyFilters.DirectoryName,
                     EnableRaisingEvents = true,
                 };
                 w.Changed += OnFsEvent;
@@ -258,9 +271,7 @@ public sealed partial class OmarchyThemeService : IDisposable
         {
             _debounceTimer.Change(80, Timeout.Infinite);
         }
-        catch (ObjectDisposedException)
-        {
-        }
+        catch (ObjectDisposedException) { }
     }
 
     private void ClearWatchers()
@@ -284,18 +295,27 @@ public sealed partial class OmarchyThemeService : IDisposable
         try
         {
             ProcessStartInfo psi = SlabCam.Platform.ToolPaths.CreateStartInfo(
-                _hyprctlPath, ["-j", "getoption", "decoration:rounding"]);
+                _hyprctlPath,
+                ["-j", "getoption", "decoration:rounding"]
+            );
             using var proc = Process.Start(psi);
             if (proc is not null)
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
                 timeoutCts.CancelAfter(500);
-                string json = await proc.StandardOutput.ReadToEndAsync(timeoutCts.Token).ConfigureAwait(false);
+                string json = await proc
+                    .StandardOutput.ReadToEndAsync(timeoutCts.Token)
+                    .ConfigureAwait(false);
                 await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
                 if (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(json))
                 {
                     using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("int", out JsonElement val) && val.TryGetInt32(out int r) && r >= 0 && r != _radius)
+                    if (
+                        doc.RootElement.TryGetProperty("int", out JsonElement val)
+                        && val.TryGetInt32(out int r)
+                        && r >= 0
+                        && r != _radius
+                    )
                     {
                         _radius = r;
                         ReloadTheme();
@@ -310,9 +330,11 @@ public sealed partial class OmarchyThemeService : IDisposable
         finally
         {
             Interlocked.Exchange(ref _roundingInFlight, 0);
-            if (Interlocked.Exchange(ref _roundingAgain, 0) == 1 &&
-                Volatile.Read(ref _disposed) == 0 &&
-                !_cts.IsCancellationRequested)
+            if (
+                Interlocked.Exchange(ref _roundingAgain, 0) == 1
+                && Volatile.Read(ref _disposed) == 0
+                && !_cts.IsCancellationRequested
+            )
             {
                 _ = RefreshRoundingAsync();
             }
@@ -326,8 +348,13 @@ public sealed partial class OmarchyThemeService : IDisposable
         {
             try
             {
-                using var sock = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                await sock.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct).ConfigureAwait(false);
+                using var sock = new Socket(
+                    AddressFamily.Unix,
+                    SocketType.Stream,
+                    ProtocolType.Unspecified
+                );
+                await sock.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct)
+                    .ConfigureAwait(false);
                 backoffMs = 1000;
                 _ = RefreshRoundingAsync();
 
@@ -359,11 +386,15 @@ public sealed partial class OmarchyThemeService : IDisposable
         static double Linear(double channel) =>
             channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
 
-        return 0.2126 * Linear(c.R / 255.0) + 0.7152 * Linear(c.G / 255.0) + 0.0722 * Linear(c.B / 255.0);
+        return 0.2126 * Linear(c.R / 255.0)
+            + 0.7152 * Linear(c.G / 255.0)
+            + 0.0722 * Linear(c.B / 255.0);
     }
 
-    private static Color Blend(Color a, Color b, double t) => Color.FromRgb(
-        (byte)Math.Clamp(a.R + (b.R - a.R) * t, 0, 255),
-        (byte)Math.Clamp(a.G + (b.G - a.G) * t, 0, 255),
-        (byte)Math.Clamp(a.B + (b.B - a.B) * t, 0, 255));
+    private static Color Blend(Color a, Color b, double t) =>
+        Color.FromRgb(
+            (byte)Math.Clamp(a.R + (b.R - a.R) * t, 0, 255),
+            (byte)Math.Clamp(a.G + (b.G - a.G) * t, 0, 255),
+            (byte)Math.Clamp(a.B + (b.B - a.B) * t, 0, 255)
+        );
 }

@@ -22,7 +22,12 @@ public static class TargetImageProcessor
         return new Rect(x, y, side, side);
     }
 
-    public static Rect ClampSquareCrop(Rect rect, int pixelWidth, int pixelHeight, double minSide = 16.0)
+    public static Rect ClampSquareCrop(
+        Rect rect,
+        int pixelWidth,
+        int pixelHeight,
+        double minSide = 16.0
+    )
     {
         if (pixelWidth <= 0 || pixelHeight <= 0)
             return default;
@@ -38,13 +43,20 @@ public static class TargetImageProcessor
         return new Rect(x, y, side, side);
     }
 
-    public static unsafe ObamifyTarget BuildTarget(Bitmap source, Rect cropRectPx, int targetSize = 128)
+    public static unsafe ObamifyTarget BuildTarget(
+        Bitmap source,
+        Rect cropRectPx,
+        int targetSize = 128
+    )
     {
         Rect crop = ClampSquareCrop(cropRectPx, source.PixelSize.Width, source.PixelSize.Height);
         if (crop.Width <= 0 || crop.Height <= 0)
             throw new InvalidOperationException("Source image has invalid dimensions.");
 
-        using var rtb = new RenderTargetBitmap(new PixelSize(targetSize, targetSize), new Vector(96, 96));
+        using var rtb = new RenderTargetBitmap(
+            new PixelSize(targetSize, targetSize),
+            new Vector(96, 96)
+        );
         using (DrawingContext ctx = rtb.CreateDrawingContext())
         {
             ctx.FillRectangle(Brushes.Black, new Rect(0, 0, targetSize, targetSize));

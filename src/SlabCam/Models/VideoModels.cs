@@ -21,10 +21,10 @@ public readonly record struct CropRect(double X, double Y, double W, double H)
     public bool IsFullFrame => X <= 1e-4 && Y <= 1e-4 && W >= 0.9999 && H >= 0.9999;
 
     public bool IsApproximatelyEqual(CropRect other) =>
-        Math.Abs(X - other.X) < 1e-6 &&
-        Math.Abs(Y - other.Y) < 1e-6 &&
-        Math.Abs(W - other.W) < 1e-6 &&
-        Math.Abs(H - other.H) < 1e-6;
+        Math.Abs(X - other.X) < 1e-6
+        && Math.Abs(Y - other.Y) < 1e-6
+        && Math.Abs(W - other.W) < 1e-6
+        && Math.Abs(H - other.H) < 1e-6;
 
     public static CropRect Clamped(double x, double y, double w, double h)
     {
@@ -36,7 +36,11 @@ public readonly record struct CropRect(double X, double Y, double W, double H)
     }
 }
 
-public readonly record struct FrameTransform(CropRect Crop, bool Mirror = false, bool Flip180 = false)
+public readonly record struct FrameTransform(
+    CropRect Crop,
+    bool Mirror = false,
+    bool Flip180 = false
+)
 {
     public static FrameTransform Identity => new(CropRect.FullFrame);
 
@@ -48,11 +52,10 @@ public sealed record DeviceInfo(
     string State,
     string Model,
     bool IsWireless,
-    string Label);
+    string Label
+);
 
-public sealed record HighSpeedCameraMode(
-    FrameDimensions Size,
-    IReadOnlyList<int> FpsValues);
+public sealed record HighSpeedCameraMode(FrameDimensions Size, IReadOnlyList<int> FpsValues);
 
 public enum StreamPriority
 {
@@ -71,7 +74,8 @@ public sealed record CameraInfo(
     string Label,
     IReadOnlyList<FrameDimensions>? SupportedSizes = null,
     IReadOnlyList<HighSpeedCameraMode>? HighSpeedModes = null,
-    IReadOnlyList<int>? SupportedFps = null);
+    IReadOnlyList<int>? SupportedFps = null
+);
 
 public sealed record StreamConfig(
     string Serial,
@@ -90,30 +94,34 @@ public sealed record StreamConfig(
     double ZoomMax,
     bool InitialTorch,
     string VideoCodec = "h264",
-    string? VideoCodecOptions = null);
+    string? VideoCodecOptions = null
+);
 
 public static class VideoPresets
 {
-    public static string NormalizeVideoCodec(string? codec) => codec?.Trim().ToLowerInvariant() switch
-    {
-        "h265" or "hevc" => "h265",
-        "av1" => "av1",
-        _ => "h264",
-    };
+    public static string NormalizeVideoCodec(string? codec) =>
+        codec?.Trim().ToLowerInvariant() switch
+        {
+            "h265" or "hevc" => "h265",
+            "av1" => "av1",
+            _ => "h264",
+        };
 
-    public static uint ScrcpyCodecId(string? codec) => NormalizeVideoCodec(codec) switch
-    {
-        "h265" => 0x68323635u, // "h265"
-        "av1" => 0x00617631u,  // "\0av1"
-        _ => 0x68323634u,      // "h264"
-    };
+    public static uint ScrcpyCodecId(string? codec) =>
+        NormalizeVideoCodec(codec) switch
+        {
+            "h265" => 0x68323635u, // "h265"
+            "av1" => 0x00617631u, // "\0av1"
+            _ => 0x68323634u, // "h264"
+        };
 
-    public static string FfmpegInputFormat(string? codec) => NormalizeVideoCodec(codec) switch
-    {
-        "h265" => "hevc",
-        "av1" => "ivf",
-        _ => "h264",
-    };
+    public static string FfmpegInputFormat(string? codec) =>
+        NormalizeVideoCodec(codec) switch
+        {
+            "h265" => "hevc",
+            "av1" => "ivf",
+            _ => "h264",
+        };
 
     public static bool UsesIvfMuxing(string? codec) => NormalizeVideoCodec(codec) == "av1";
 
@@ -141,43 +149,61 @@ public static class VideoPresets
 
     public static string FormatExactSizeKey(FrameDimensions dims) => $"{dims.Width}x{dims.Height}";
 
-    public static string FormatExactSizeLabel(FrameDimensions dims) => $"{dims.Width}×{dims.Height}";
+    public static string FormatExactSizeLabel(FrameDimensions dims) =>
+        $"{dims.Width}×{dims.Height}";
 
     public static int AutoBitrateMbps(string preset)
     {
         switch (preset)
         {
-            case "480p": return 4;
-            case "720p": return 8;
-            case "1080p": return 16;
-            case "1440p": return 24;
-            case "4k": return 32;
-            case "max": return 40;
+            case "480p":
+                return 4;
+            case "720p":
+                return 8;
+            case "1080p":
+                return 16;
+            case "1440p":
+                return 24;
+            case "4k":
+                return 32;
+            case "max":
+                return 40;
         }
 
         if (TryParseExactSize(preset, out FrameDimensions dims))
         {
             long pixels = (long)dims.Width * dims.Height;
-            if (pixels <= 400_000) return 4;
-            if (pixels <= 1_100_000) return 8;
-            if (pixels <= 2_500_000) return 16;
-            if (pixels <= 4_500_000) return 24;
-            if (pixels <= 9_500_000) return 32;
+            if (pixels <= 400_000)
+                return 4;
+            if (pixels <= 1_100_000)
+                return 8;
+            if (pixels <= 2_500_000)
+                return 16;
+            if (pixels <= 4_500_000)
+                return 24;
+            if (pixels <= 9_500_000)
+                return 32;
             return 40;
         }
 
         return 40;
     }
 
-    public static StreamPriority ResolvePriority(int targetFps, int bitrateMbps) => (targetFps > 0, bitrateMbps > 0) switch
-    {
-        (true, false) => StreamPriority.FrameRate,
-        (false, true) => StreamPriority.Quality,
-        (true, true) => StreamPriority.Manual,
-        _ => StreamPriority.Balanced,
-    };
+    public static StreamPriority ResolvePriority(int targetFps, int bitrateMbps) =>
+        (targetFps > 0, bitrateMbps > 0) switch
+        {
+            (true, false) => StreamPriority.FrameRate,
+            (false, true) => StreamPriority.Quality,
+            (true, true) => StreamPriority.Manual,
+            _ => StreamPriority.Balanced,
+        };
 
-    public static int ResolveBitrateMbps(string resolutionKey, int targetFps, int bitrateMbps, bool isWireless)
+    public static int ResolveBitrateMbps(
+        string resolutionKey,
+        int targetFps,
+        int bitrateMbps,
+        bool isWireless
+    )
     {
         if (bitrateMbps > 0)
             return bitrateMbps;
@@ -190,14 +216,23 @@ public static class VideoPresets
         return Math.Clamp(baseMbps, 4, isWireless ? 8 : 16);
     }
 
-    public static string? BuildVideoCodecOptions(int targetFps) => targetFps > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"frame-rate:int={targetFps},operating-rate:int={targetFps},priority:int=0")
-        : null;
+    public static string? BuildVideoCodecOptions(int targetFps) =>
+        targetFps > 0
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"frame-rate:int={targetFps},operating-rate:int={targetFps},priority:int=0"
+            )
+            : null;
 
     public static IReadOnlyList<int> GetSupportedFpsOptions(CameraInfo? camera)
     {
-        if (camera is null ||
-            (camera.SupportedFps is not { Count: > 0 } && camera.HighSpeedModes is not { Count: > 0 }))
+        if (
+            camera is null
+            || (
+                camera.SupportedFps is not { Count: > 0 }
+                && camera.HighSpeedModes is not { Count: > 0 }
+            )
+        )
         {
             return [30, 60, 120];
         }
@@ -235,7 +270,8 @@ public static class VideoPresets
     public static IReadOnlyList<FrameDimensions> FilterSizesForAspectAndFps(
         CameraInfo? camera,
         string aspectRatio,
-        int targetFps)
+        int targetFps
+    )
     {
         if (camera is null)
             return [];
@@ -258,8 +294,8 @@ public static class VideoPresets
 
         if (targetFps > 60 && camera.HighSpeedModes is { Count: > 0 })
         {
-            List<FrameDimensions> hsSizes = camera.HighSpeedModes
-                .Where(m => m.FpsValues.Contains(targetFps))
+            List<FrameDimensions> hsSizes = camera
+                .HighSpeedModes.Where(m => m.FpsValues.Contains(targetFps))
                 .Select(m => m.Size)
                 .Distinct()
                 .OrderByDescending(s => (long)s.Width * s.Height)
@@ -278,8 +314,8 @@ public static class VideoPresets
         if (camera.SupportedSizes is not { Count: > 0 })
             return [];
 
-        List<FrameDimensions> usable = camera.SupportedSizes
-            .Where(s => s.Width >= 640 && s.Height >= 360)
+        List<FrameDimensions> usable = camera
+            .SupportedSizes.Where(s => s.Width >= 640 && s.Height >= 360)
             .ToList();
         if (usable.Count == 0)
             usable = [.. camera.SupportedSizes];
@@ -292,7 +328,10 @@ public static class VideoPresets
             .ToList();
     }
 
-    public static string SelectBestResolutionKey(IReadOnlyList<string> availableKeys, string currentKey)
+    public static string SelectBestResolutionKey(
+        IReadOnlyList<string> availableKeys,
+        string currentKey
+    )
     {
         if (availableKeys.Count == 0)
             return currentKey;
@@ -338,8 +377,15 @@ public static class VideoPresets
             int longDiff = Math.Abs(longEdge - targetLongEdge);
             long pixels = (long)d.Width * d.Height;
 
-            if (shortDiff < bestShortDiff ||
-                (shortDiff == bestShortDiff && (longDiff < bestLongDiff || (longDiff == bestLongDiff && pixels < bestPixels))))
+            if (
+                shortDiff < bestShortDiff
+                || (
+                    shortDiff == bestShortDiff
+                    && (
+                        longDiff < bestLongDiff || (longDiff == bestLongDiff && pixels < bestPixels)
+                    )
+                )
+            )
             {
                 bestExactKey = key;
                 bestShortDiff = shortDiff;
@@ -354,23 +400,24 @@ public static class VideoPresets
         return availableKeys.Contains("1080p", StringComparer.Ordinal) ? "1080p" : availableKeys[0];
     }
 
-    public static int PresetMaxSize(string preset, string aspectRatio) => (preset, aspectRatio) switch
-    {
-        ("480p", "16:9") => 854,
-        ("480p", "1:1") => 480,
-        ("480p", _) => 640,
-        ("720p", "16:9") => 1280,
-        ("720p", "1:1") => 720,
-        ("720p", _) => 960,
-        ("1080p", "16:9") => 1920,
-        ("1080p", "1:1") => 1080,
-        ("1080p", _) => 1440,
-        ("1440p", "16:9") => 2560,
-        ("1440p", "1:1") => 1440,
-        ("1440p", _) => 1920,
-        ("4k", "16:9") => 3840,
-        ("4k", "1:1") => 2160,
-        ("4k", _) => 2880,
-        _ => 0,
-    };
+    public static int PresetMaxSize(string preset, string aspectRatio) =>
+        (preset, aspectRatio) switch
+        {
+            ("480p", "16:9") => 854,
+            ("480p", "1:1") => 480,
+            ("480p", _) => 640,
+            ("720p", "16:9") => 1280,
+            ("720p", "1:1") => 720,
+            ("720p", _) => 960,
+            ("1080p", "16:9") => 1920,
+            ("1080p", "1:1") => 1080,
+            ("1080p", _) => 1440,
+            ("1440p", "16:9") => 2560,
+            ("1440p", "1:1") => 1440,
+            ("1440p", _) => 1920,
+            ("4k", "16:9") => 3840,
+            ("4k", "1:1") => 2160,
+            ("4k", _) => 2880,
+            _ => 0,
+        };
 }

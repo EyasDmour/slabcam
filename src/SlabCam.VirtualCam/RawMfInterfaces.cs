@@ -137,8 +137,12 @@ internal static partial class RawMfCom
     internal static IComObject<IRawMFMediaEventQueue> CreateEventQueue()
     {
         new HRESULT(MFCreateEventQueueRaw(out nint ptr)).ThrowOnError();
-        IComObject<IRawMFMediaEventQueue>? queue = DirectN.Extensions.Com.ComObject.FromPointer<IRawMFMediaEventQueue>(ptr);
-        return queue ?? throw new InvalidOperationException("MFCreateEventQueue returned a pointer that does not implement IMFMediaEventQueue.");
+        IComObject<IRawMFMediaEventQueue>? queue =
+            DirectN.Extensions.Com.ComObject.FromPointer<IRawMFMediaEventQueue>(ptr);
+        return queue
+            ?? throw new InvalidOperationException(
+                "MFCreateEventQueue returned a pointer that does not implement IMFMediaEventQueue."
+            );
     }
 
     /// <summary>
@@ -150,7 +154,10 @@ internal static partial class RawMfCom
         if (ptr == 0)
             return null;
 
-        object obj = DirectN.Extensions.Com.ComObject.ComWrappers.GetOrCreateObjectForComInstance(ptr, CreateObjectFlags.UniqueInstance);
+        object obj = DirectN.Extensions.Com.ComObject.ComWrappers.GetOrCreateObjectForComInstance(
+            ptr,
+            CreateObjectFlags.UniqueInstance
+        );
         if (obj is T typed)
             return new ComObject<T>(typed, releaseOnDispose: true);
 

@@ -38,14 +38,20 @@ public static class VirtualCamProtocol
     public const long StaleHeartbeatTicks = TimeSpan.TicksPerSecond * 2;
 
     public static string ProgramDataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SlabCam");
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "SlabCam"
+        );
 
     public static string LogsDir => Path.Combine(ProgramDataDir, "logs");
 
     public static string SharedFramePath => Path.Combine(ProgramDataDir, SharedFileName);
 
     public static string InstalledDllDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "SlabCam");
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
+            "SlabCam"
+        );
 
     public static string InstalledDllPath => Path.Combine(InstalledDllDir, DllFileName);
 
@@ -57,7 +63,12 @@ public static class VirtualCamProtocol
     /// <summary>
     /// Converts planar YUV420p (I420: Y, U, V) into tight NV12 (Y followed by interleaved UV).
     /// </summary>
-    public static unsafe bool ConvertYuv420pToNv12(ReadOnlySpan<byte> yuv420, byte* dstNv12, int width, int height)
+    public static unsafe bool ConvertYuv420pToNv12(
+        ReadOnlySpan<byte> yuv420,
+        byte* dstNv12,
+        int width,
+        int height
+    )
     {
         if (dstNv12 == null || width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0)
             return false;

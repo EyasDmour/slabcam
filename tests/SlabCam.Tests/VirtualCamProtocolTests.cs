@@ -13,14 +13,28 @@ public sealed class VirtualCamProtocolTests
         Assert.Equal(56, Marshal.SizeOf<VirtualCamSharedHeader>());
         Assert.True(Marshal.SizeOf<VirtualCamSharedHeader>() <= VirtualCamProtocol.HeaderSizeBytes);
         Assert.Equal(VirtualCamProtocol.HeaderSizeBytes, VirtualCamProtocol.GetSlotOffset(0));
-        Assert.Equal(VirtualCamProtocol.HeaderSizeBytes + VirtualCamProtocol.SlotStrideBytes, VirtualCamProtocol.GetSlotOffset(1));
-        Assert.True(VirtualCamProtocol.Nv12ByteSize(VirtualCamProtocol.MaxFrameWidth, VirtualCamProtocol.MaxFrameHeight) <= VirtualCamProtocol.SlotStrideBytes);
+        Assert.Equal(
+            VirtualCamProtocol.HeaderSizeBytes + VirtualCamProtocol.SlotStrideBytes,
+            VirtualCamProtocol.GetSlotOffset(1)
+        );
+        Assert.True(
+            VirtualCamProtocol.Nv12ByteSize(
+                VirtualCamProtocol.MaxFrameWidth,
+                VirtualCamProtocol.MaxFrameHeight
+            ) <= VirtualCamProtocol.SlotStrideBytes
+        );
 
         // Portrait 4K (1512x2688, 2160x3840) and Max sensor frames (3000x4000) must fit within limits & slot stride.
         foreach (var (w, h) in new[] { (1512, 2688), (2160, 3840), (3000, 4000) })
         {
-            Assert.True(w <= VirtualCamProtocol.MaxFrameWidth && h <= VirtualCamProtocol.MaxFrameHeight);
-            Assert.InRange(VirtualCamProtocol.Nv12ByteSize(w, h), 1, VirtualCamProtocol.SlotStrideBytes);
+            Assert.True(
+                w <= VirtualCamProtocol.MaxFrameWidth && h <= VirtualCamProtocol.MaxFrameHeight
+            );
+            Assert.InRange(
+                VirtualCamProtocol.Nv12ByteSize(w, h),
+                1,
+                VirtualCamProtocol.SlotStrideBytes
+            );
 
             var fit = VirtualCamFrameBlitter.ComputeEvenFitRect(w, h, 1920, 1080);
             Assert.Equal(0, fit.DrawW % 2);
@@ -43,14 +57,22 @@ public sealed class VirtualCamProtocolTests
     [Fact]
     public void DiagLogWritesFormattedLinesToOverrideDirectory()
     {
-        string tempDir = Path.Combine(Path.GetTempPath(), "slabcam-diag-test-" + Guid.NewGuid().ToString("N"));
+        string tempDir = Path.Combine(
+            Path.GetTempPath(),
+            "slabcam-diag-test-" + Guid.NewGuid().ToString("N")
+        );
         try
         {
             DiagLog.Initialize("test", tempDir);
             DiagLog.Info("UnitTest", "hello-mf-diagnostics");
             Assert.True(File.Exists(DiagLog.LogFilePath));
 
-            using var fs = new FileStream(DiagLog.LogFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var fs = new FileStream(
+                DiagLog.LogFilePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete
+            );
             using var sr = new StreamReader(fs);
             string content = sr.ReadToEnd();
             Assert.Contains("[UnitTest] hello-mf-diagnostics", content, StringComparison.Ordinal);
@@ -144,7 +166,7 @@ public sealed class VirtualCamProtocolTests
                 VirtualCamFrameBlitter.BlitNv12ToNv12(src, 4, 4, dst, pitch, dstW, dstH);
 
             Assert.Equal(VirtualCamFrameBlitter.StandbyY, dst[0]); // left pillarbox
-            Assert.Equal(220, dst[2]);                              // active square
+            Assert.Equal(220, dst[2]); // active square
             Assert.Equal(VirtualCamFrameBlitter.StandbyY, dst[7]); // right pillarbox
 
             // NV12 -> RGB32 (both top-down positive pitch and bottom-up negative pitch).
@@ -152,11 +174,27 @@ public sealed class VirtualCamProtocolTests
             fixed (byte* rgbPtr = rgb)
             fixed (byte* src = srcExact)
             {
-                VirtualCamFrameBlitter.BlitNv12ToRgb32(src, dstW, dstH, rgbPtr, dstW * 4, dstW, dstH);
+                VirtualCamFrameBlitter.BlitNv12ToRgb32(
+                    src,
+                    dstW,
+                    dstH,
+                    rgbPtr,
+                    dstW * 4,
+                    dstW,
+                    dstH
+                );
                 Assert.Equal(255, rgbPtr[3]); // alpha=255
 
                 byte* bottomRow = rgbPtr + (dstH - 1) * dstW * 4;
-                VirtualCamFrameBlitter.BlitNv12ToRgb32(src, dstW, dstH, bottomRow, -(dstW * 4), dstW, dstH);
+                VirtualCamFrameBlitter.BlitNv12ToRgb32(
+                    src,
+                    dstW,
+                    dstH,
+                    bottomRow,
+                    -(dstW * 4),
+                    dstW,
+                    dstH
+                );
                 Assert.Equal(255, rgbPtr[3]);
             }
         }
@@ -183,8 +221,14 @@ public sealed class VirtualCamProtocolTests
         Assert.True(StreamSession.IsTransientCameraBusyError(err));
 
         string disconn = string.Empty;
-        disconn = StreamSession.SelectBetterServerError(disconn, "[server] WARN: Camera disconnected");
-        disconn = StreamSession.SelectBetterServerError(disconn, "[server] WARN: Camera capture failed: frame 1050");
+        disconn = StreamSession.SelectBetterServerError(
+            disconn,
+            "[server] WARN: Camera disconnected"
+        );
+        disconn = StreamSession.SelectBetterServerError(
+            disconn,
+            "[server] WARN: Camera capture failed: frame 1050"
+        );
         Assert.Equal("[server] WARN: Camera disconnected", disconn);
     }
 }

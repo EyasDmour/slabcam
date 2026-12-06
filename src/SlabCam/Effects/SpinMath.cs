@@ -8,9 +8,16 @@ namespace SlabCam.Effects;
 public static class SpinMath
 {
     private readonly record struct PlaneHomography(
-        float Dx, float Dy, float D0,
-        float Ux, float Uy, float U0,
-        float Vx, float Vy, float V0);
+        float Dx,
+        float Dy,
+        float D0,
+        float Ux,
+        float Uy,
+        float U0,
+        float Vx,
+        float Vy,
+        float V0
+    );
 
     public static double Smootherstep(double edge0, double edge1, double x)
     {
@@ -35,7 +42,10 @@ public static class SpinMath
         return spinU * (2.0 * Math.PI) * turns;
     }
 
-    public static (double X, double Y, double Z) PickRandomTumbleAxis(Random random, double maxAxisZ = 0.45)
+    public static (double X, double Y, double Z) PickRandomTumbleAxis(
+        Random random,
+        double maxAxisZ = 0.45
+    )
     {
         double clampedMaxZ = Math.Clamp(maxAxisZ, 0.0, 0.95);
         double phi = random.NextDouble() * (2.0 * Math.PI);
@@ -52,7 +62,8 @@ public static class SpinMath
         double axisX,
         double axisY,
         double axisZ,
-        SpinOptions? options = null)
+        SpinOptions? options = null
+    )
     {
         if (!dims.IsValid)
             return;
@@ -181,7 +192,8 @@ public static class SpinMath
             int yShaded = 16 + (int)Math.Round((i - 16) * shade, MidpointRounding.AwayFromZero);
             shadeLut[i] = (byte)Math.Clamp(yShaded, 16, 235);
 
-            int cShaded = 128 + (int)Math.Round((i - 128) * chromaShade, MidpointRounding.AwayFromZero);
+            int cShaded =
+                128 + (int)Math.Round((i - 128) * chromaShade, MidpointRounding.AwayFromZero);
             chromaShadeLut[i] = (byte)Math.Clamp(cShaded, 16, 240);
         }
 
@@ -190,7 +202,12 @@ public static class SpinMath
         float borderV = (float)(0.004 / hy);
         float oneMinusBorderU = 1.0f - borderU;
         float oneMinusBorderV = 1.0f - borderV;
-        byte borderY = (byte)Math.Clamp(16 + (int)Math.Round(195.0 * env * shade, MidpointRounding.AwayFromZero), 16, 235);
+        byte borderY = (byte)
+            Math.Clamp(
+                16 + (int)Math.Round(195.0 * env * shade, MidpointRounding.AwayFromZero),
+                16,
+                235
+            );
 
         double sign = nz >= 0.0 ? 1.0 : -1.0;
         double inv2hx = sign * zc / (2.0 * hx);
@@ -210,8 +227,36 @@ public static class SpinMath
         int dstCw = dims.ChromaWidth;
         int dstCh = dims.ChromaHeight;
 
-        PlaneHomography yHom = BuildPlaneHomography(dstW, dstH, hx, hy, sdx, sdy, sd0, sux, suy, su0, svx, svy, sv0);
-        PlaneHomography cHom = BuildPlaneHomography(dstCw, dstCh, hx, hy, sdx, sdy, sd0, sux, suy, su0, svx, svy, sv0);
+        PlaneHomography yHom = BuildPlaneHomography(
+            dstW,
+            dstH,
+            hx,
+            hy,
+            sdx,
+            sdy,
+            sd0,
+            sux,
+            suy,
+            su0,
+            svx,
+            svy,
+            sv0
+        );
+        PlaneHomography cHom = BuildPlaneHomography(
+            dstCw,
+            dstCh,
+            hx,
+            hy,
+            sdx,
+            sdy,
+            sd0,
+            sux,
+            suy,
+            su0,
+            svx,
+            svy,
+            sv0
+        );
 
         fixed (byte* srcPtr = srcYuv420)
         fixed (byte* dstPtr = dstYuv420)
@@ -225,16 +270,31 @@ public static class SpinMath
             byte* dstV = dstU + cBytes;
 
             int ySpan = maxY - minY + 1;
-            int yStrips = ySpan >= 128 && Environment.ProcessorCount > 1
-                ? Math.Min(Environment.ProcessorCount, 8)
-                : 1;
+            int yStrips =
+                ySpan >= 128 && Environment.ProcessorCount > 1
+                    ? Math.Min(Environment.ProcessorCount, 8)
+                    : 1;
 
             if (yStrips == 1)
             {
                 RenderSpinLumaRows(
-                    srcY, dstY, shadeLut, dstW, dstH,
-                    minX, maxX, minY, maxY, yHom,
-                    drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV, borderY);
+                    srcY,
+                    dstY,
+                    shadeLut,
+                    dstW,
+                    dstH,
+                    minX,
+                    maxX,
+                    minY,
+                    maxY,
+                    yHom,
+                    drawBorder,
+                    borderU,
+                    oneMinusBorderU,
+                    borderV,
+                    oneMinusBorderV,
+                    borderY
+                );
             }
             else
             {
@@ -249,9 +309,23 @@ public static class SpinMath
                         return;
                     int rowEnd = Math.Min(maxY, rowStart + rowsPerStrip - 1);
                     RenderSpinLumaRows(
-                        (byte*)srcYAddr, (byte*)dstYAddr, (byte*)shadeLutAddr, dstW, dstH,
-                        minX, maxX, rowStart, rowEnd, yHom,
-                        drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV, borderY);
+                        (byte*)srcYAddr,
+                        (byte*)dstYAddr,
+                        (byte*)shadeLutAddr,
+                        dstW,
+                        dstH,
+                        minX,
+                        maxX,
+                        rowStart,
+                        rowEnd,
+                        yHom,
+                        drawBorder,
+                        borderU,
+                        oneMinusBorderU,
+                        borderV,
+                        oneMinusBorderV,
+                        borderY
+                    );
                 });
             }
 
@@ -261,16 +335,32 @@ public static class SpinMath
             int cMaxY = Math.Clamp(maxY / 2 + 1, 0, dstCh - 1);
 
             int cSpan = cMaxY - cMinY + 1;
-            int cStrips = cSpan >= 128 && Environment.ProcessorCount > 1
-                ? Math.Min(Environment.ProcessorCount, 8)
-                : 1;
+            int cStrips =
+                cSpan >= 128 && Environment.ProcessorCount > 1
+                    ? Math.Min(Environment.ProcessorCount, 8)
+                    : 1;
 
             if (cStrips == 1)
             {
                 RenderSpinChromaRows(
-                    srcU, srcV, dstU, dstV, chromaShadeLut, dstCw, dstCh,
-                    cMinX, cMaxX, cMinY, cMaxY, cHom,
-                    drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV);
+                    srcU,
+                    srcV,
+                    dstU,
+                    dstV,
+                    chromaShadeLut,
+                    dstCw,
+                    dstCh,
+                    cMinX,
+                    cMaxX,
+                    cMinY,
+                    cMaxY,
+                    cHom,
+                    drawBorder,
+                    borderU,
+                    oneMinusBorderU,
+                    borderV,
+                    oneMinusBorderV
+                );
             }
             else
             {
@@ -287,9 +377,24 @@ public static class SpinMath
                         return;
                     int rowEnd = Math.Min(cMaxY, rowStart + rowsPerStrip - 1);
                     RenderSpinChromaRows(
-                        (byte*)srcUAddr, (byte*)srcVAddr, (byte*)dstUAddr, (byte*)dstVAddr, (byte*)chromaLutAddr,
-                        dstCw, dstCh, cMinX, cMaxX, rowStart, rowEnd, cHom,
-                        drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV);
+                        (byte*)srcUAddr,
+                        (byte*)srcVAddr,
+                        (byte*)dstUAddr,
+                        (byte*)dstVAddr,
+                        (byte*)chromaLutAddr,
+                        dstCw,
+                        dstCh,
+                        cMinX,
+                        cMaxX,
+                        rowStart,
+                        rowEnd,
+                        cHom,
+                        drawBorder,
+                        borderU,
+                        oneMinusBorderU,
+                        borderV,
+                        oneMinusBorderV
+                    );
                 });
             }
         }
@@ -311,7 +416,8 @@ public static class SpinMath
         float oneMinusBorderU,
         float borderV,
         float oneMinusBorderV,
-        byte borderY)
+        byte borderY
+    )
     {
         float fDstW = dstW;
         float fDstH = dstH;
@@ -334,7 +440,12 @@ public static class SpinMath
                     float invDen = 1.0f / den;
                     float u = numU * invDen;
                     float v = numV * invDen;
-                    if (drawBorder && (u < borderU || u > oneMinusBorderU || v < borderV || v > oneMinusBorderV))
+                    if (
+                        drawBorder
+                        && (
+                            u < borderU || u > oneMinusBorderU || v < borderV || v > oneMinusBorderV
+                        )
+                    )
                     {
                         dstRow[dx] = borderY;
                     }
@@ -342,8 +453,10 @@ public static class SpinMath
                     {
                         int sx = (int)(u * fDstW);
                         int sy = (int)(v * fDstH);
-                        if (sx > maxSx) sx = maxSx;
-                        if (sy > maxSy) sy = maxSy;
+                        if (sx > maxSx)
+                            sx = maxSx;
+                        if (sy > maxSy)
+                            sy = maxSy;
                         dstRow[dx] = shadeLut[srcY[sy * dstW + sx]];
                     }
                 }
@@ -372,7 +485,8 @@ public static class SpinMath
         float borderU,
         float oneMinusBorderU,
         float borderV,
-        float oneMinusBorderV)
+        float oneMinusBorderV
+    )
     {
         float fDstCw = dstCw;
         float fDstCh = dstCh;
@@ -396,12 +510,22 @@ public static class SpinMath
                     float invDen = 1.0f / den;
                     float u = numU * invDen;
                     float v = numV * invDen;
-                    if (!drawBorder || (u >= borderU && u <= oneMinusBorderU && v >= borderV && v <= oneMinusBorderV))
+                    if (
+                        !drawBorder
+                        || (
+                            u >= borderU
+                            && u <= oneMinusBorderU
+                            && v >= borderV
+                            && v <= oneMinusBorderV
+                        )
+                    )
                     {
                         int sx = (int)(u * fDstCw);
                         int sy = (int)(v * fDstCh);
-                        if (sx > maxCx) sx = maxCx;
-                        if (sy > maxCy) sy = maxCy;
+                        if (sx > maxCx)
+                            sx = maxCx;
+                        if (sy > maxCy)
+                            sy = maxCy;
                         int srcIdx = sy * dstCw + sx;
                         dstURow[dx] = chromaShadeLut[srcU[srcIdx]];
                         dstVRow[dx] = chromaShadeLut[srcV[srcIdx]];
@@ -416,10 +540,20 @@ public static class SpinMath
     }
 
     private static PlaneHomography BuildPlaneHomography(
-        int planeW, int planeH, double hx, double hy,
-        double sdx, double sdy, double sd0,
-        double sux, double suy, double su0,
-        double svx, double svy, double sv0)
+        int planeW,
+        int planeH,
+        double hx,
+        double hy,
+        double sdx,
+        double sdy,
+        double sd0,
+        double sux,
+        double suy,
+        double su0,
+        double svx,
+        double svy,
+        double sv0
+    )
     {
         double stepX = (2.0 * hx) / planeW;
         double stepY = (2.0 * hy) / planeH;
@@ -434,6 +568,7 @@ public static class SpinMath
             (float)(sux * sxBase + suy * syBase + su0),
             (float)(svx * stepX),
             (float)(svy * stepY),
-            (float)(svx * sxBase + svy * syBase + sv0));
+            (float)(svx * sxBase + svy * syBase + sv0)
+        );
     }
 }

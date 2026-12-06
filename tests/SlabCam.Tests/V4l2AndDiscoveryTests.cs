@@ -14,12 +14,30 @@ public sealed class V4l2AndDiscoveryTests
     {
         Assert.Equal(208, Marshal.SizeOf<V4l2Abi.V4l2Format>());
         Assert.Equal(0, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Type)));
-        Assert.Equal(8, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Width)));
-        Assert.Equal(12, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Height)));
-        Assert.Equal(16, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.PixelFormat)));
-        Assert.Equal(20, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Field)));
-        Assert.Equal(24, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.BytesPerLine)));
-        Assert.Equal(28, (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.SizeImage)));
+        Assert.Equal(
+            8,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Width))
+        );
+        Assert.Equal(
+            12,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Height))
+        );
+        Assert.Equal(
+            16,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.PixelFormat))
+        );
+        Assert.Equal(
+            20,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.Field))
+        );
+        Assert.Equal(
+            24,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.BytesPerLine))
+        );
+        Assert.Equal(
+            28,
+            (int)Marshal.OffsetOf<V4l2Abi.V4l2Format>(nameof(V4l2Abi.V4l2Format.SizeImage))
+        );
         Assert.Equal(0xC0D05605UL, V4l2Abi.VidiocSetFmt);
     }
 
@@ -29,7 +47,10 @@ public sealed class V4l2AndDiscoveryTests
         if (!OperatingSystem.IsLinux())
             return;
 
-        string temp = Path.Combine(Path.GetTempPath(), "slabcam-test-" + Guid.NewGuid().ToString("N"));
+        string temp = Path.Combine(
+            Path.GetTempPath(),
+            "slabcam-test-" + Guid.NewGuid().ToString("N")
+        );
         try
         {
             Directory.CreateDirectory(Path.Combine(temp, "sysfs", "video0"));
@@ -41,10 +62,22 @@ public sealed class V4l2AndDiscoveryTests
             File.WriteAllText(Path.Combine(temp, "sysfs", "video3", "name"), "PhoneCamera\n");
             File.WriteAllText(Path.Combine(temp, "sysfs", "video4", "name"), "SlabCam\n");
             File.WriteAllText(Path.Combine(temp, "dev", "video2"), "");
-            File.WriteAllText(Path.Combine(temp, "proc_modules"), "usbcore 123\nv4l2loopback 456 0 - Live 0x0\n");
+            File.WriteAllText(
+                Path.Combine(temp, "proc_modules"),
+                "usbcore 123\nv4l2loopback 456 0 - Live 0x0\n"
+            );
 
-            Assert.Equal("/dev/video4", V4l2VideoSink.FindVirtualDevice(Path.Combine(temp, "sysfs")));
-            Assert.Equal(5, V4l2VideoSink.FindFreeVideoNumber(Path.Combine(temp, "dev"), Path.Combine(temp, "sysfs")));
+            Assert.Equal(
+                "/dev/video4",
+                V4l2VideoSink.FindVirtualDevice(Path.Combine(temp, "sysfs"))
+            );
+            Assert.Equal(
+                5,
+                V4l2VideoSink.FindFreeVideoNumber(
+                    Path.Combine(temp, "dev"),
+                    Path.Combine(temp, "sysfs")
+                )
+            );
             Assert.True(V4l2VideoSink.IsLoopbackModuleLoaded(Path.Combine(temp, "proc_modules")));
         }
         finally
@@ -89,7 +122,10 @@ public sealed class V4l2AndDiscoveryTests
         Assert.Equal("ERROR: Server error", err);
 
         // Stack-trace noise should never overwrite a meaningful error.
-        err = StreamSession.SelectBetterServerError(err, "    at com.genymobile.scrcpy.VideoEncoder.encode(VideoEncoder.java:100)");
+        err = StreamSession.SelectBetterServerError(
+            err,
+            "    at com.genymobile.scrcpy.VideoEncoder.encode(VideoEncoder.java:100)"
+        );
         Assert.Equal("ERROR: Server error", err);
         err = StreamSession.SelectBetterServerError(err, "... 12 more");
         Assert.Equal("ERROR: Server error", err);
@@ -97,12 +133,19 @@ public sealed class V4l2AndDiscoveryTests
         // Specific CameraAccessException outranks generic ERROR lines and strips "Caused by:".
         err = StreamSession.SelectBetterServerError(
             err,
-            "Caused by: android.hardware.camera2.CameraAccessException: MAX_CAMERAS_IN_USE (5): system-wide limit for number of open cameras reached");
+            "Caused by: android.hardware.camera2.CameraAccessException: MAX_CAMERAS_IN_USE (5): system-wide limit for number of open cameras reached"
+        );
         Assert.StartsWith("android.hardware.camera2.CameraAccessException:", err);
         Assert.True(StreamSession.IsTransientCameraBusyError(err));
         Assert.True(StreamSession.IsTransientCameraBusyError("CAMERA_IN_USE"));
-        Assert.True(StreamSession.IsTransientCameraBusyError("android.os.ServiceSpecificException: getCameraCharacteristics:1535: Unable to retrieve camera characteristics for unknown device 1: No such file or directory (-2) (code 3)"));
-        Assert.False(StreamSession.IsTransientCameraBusyError("Unexpected scrcpy video codec header."));
+        Assert.True(
+            StreamSession.IsTransientCameraBusyError(
+                "android.os.ServiceSpecificException: getCameraCharacteristics:1535: Unable to retrieve camera characteristics for unknown device 1: No such file or directory (-2) (code 3)"
+            )
+        );
+        Assert.False(
+            StreamSession.IsTransientCameraBusyError("Unexpected scrcpy video codec header.")
+        );
     }
 
     [Fact]
@@ -158,11 +201,19 @@ public sealed class V4l2AndDiscoveryTests
         Assert.Equal([15, 24, 30, 60], VideoPresets.GetSupportedFpsOptions(front));
 
         // 1:1 only offers actual 1:1 hardware sizes (no phantom 4K).
-        IReadOnlyList<FrameDimensions> oneByOne = VideoPresets.FilterSizesForAspectAndFps(back, "1:1", 30);
+        IReadOnlyList<FrameDimensions> oneByOne = VideoPresets.FilterSizesForAspectAndFps(
+            back,
+            "1:1",
+            30
+        );
         Assert.Equal([new FrameDimensions(1920, 1920), new FrameDimensions(1080, 1080)], oneByOne);
 
         // Native on back excludes 1:1, 16:9, and 2:1 sizes and drops tiny <640x360 modes.
-        IReadOnlyList<FrameDimensions> backNative = VideoPresets.FilterSizesForAspectAndFps(back, "native", 30);
+        IReadOnlyList<FrameDimensions> backNative = VideoPresets.FilterSizesForAspectAndFps(
+            back,
+            "native",
+            30
+        );
         Assert.Contains(new FrameDimensions(4000, 3000), backNative);
         Assert.Contains(new FrameDimensions(1920, 1440), backNative);
         Assert.DoesNotContain(new FrameDimensions(1920, 1920), backNative);
@@ -170,14 +221,22 @@ public sealed class V4l2AndDiscoveryTests
         Assert.DoesNotContain(new FrameDimensions(320, 240), backNative);
 
         // Native on front (3440x2448, 1.405) includes both 3440x2448 and 4:3 sizes while excluding 1:1 and 16:9.
-        IReadOnlyList<FrameDimensions> frontNative = VideoPresets.FilterSizesForAspectAndFps(front, "native", 30);
+        IReadOnlyList<FrameDimensions> frontNative = VideoPresets.FilterSizesForAspectAndFps(
+            front,
+            "native",
+            30
+        );
         Assert.Contains(new FrameDimensions(3440, 2448), frontNative);
         Assert.Contains(new FrameDimensions(3264, 2448), frontNative);
         Assert.DoesNotContain(new FrameDimensions(1920, 1920), frontNative);
         Assert.DoesNotContain(new FrameDimensions(1920, 1080), frontNative);
 
         // 16:9 excludes 2:1 (4000x2000) and 1:1 (1920x1920).
-        IReadOnlyList<FrameDimensions> back16x9 = VideoPresets.FilterSizesForAspectAndFps(back, "16:9", 30);
+        IReadOnlyList<FrameDimensions> back16x9 = VideoPresets.FilterSizesForAspectAndFps(
+            back,
+            "16:9",
+            30
+        );
         Assert.Contains(new FrameDimensions(3840, 2160), back16x9);
         Assert.Contains(new FrameDimensions(2688, 1512), back16x9);
         Assert.Contains(new FrameDimensions(1920, 1080), back16x9);
@@ -186,7 +245,11 @@ public sealed class V4l2AndDiscoveryTests
         Assert.DoesNotContain(new FrameDimensions(1920, 1920), back16x9);
 
         // High-speed FPS returns high-speed sizes regardless of aspect selection.
-        IReadOnlyList<FrameDimensions> hs120 = VideoPresets.FilterSizesForAspectAndFps(back, "1:1", 120);
+        IReadOnlyList<FrameDimensions> hs120 = VideoPresets.FilterSizesForAspectAndFps(
+            back,
+            "1:1",
+            120
+        );
         Assert.Equal([new FrameDimensions(1920, 1080), new FrameDimensions(1280, 720)], hs120);
 
         // Best-key mapping and exact-size auto bitrate.
@@ -236,12 +299,21 @@ public sealed class V4l2AndDiscoveryTests
             InitialZoom: 1.0,
             ZoomMin: 0.6,
             ZoomMax: 30.0,
-            InitialTorch: false);
+            InitialTorch: false
+        );
 
-        List<string> argsWithOptions = StreamSession.BuildServerArgs(config with { VideoCodecOptions = codecOptions }, "12345678");
+        List<string> argsWithOptions = StreamSession.BuildServerArgs(
+            config with
+            {
+                VideoCodecOptions = codecOptions,
+            },
+            "12345678"
+        );
         Assert.Contains($"video_codec_options={codecOptions}", argsWithOptions);
         List<string> argsWithoutOptions = StreamSession.BuildServerArgs(config, "12345678");
-        Assert.DoesNotContain(argsWithoutOptions, arg => arg.StartsWith("video_codec_options=", StringComparison.Ordinal));
+        Assert.DoesNotContain(argsWithoutOptions, arg =>
+            arg.StartsWith("video_codec_options=", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -263,7 +335,8 @@ public sealed class V4l2AndDiscoveryTests
             ZoomMin: 0.6,
             ZoomMax: 30.0,
             InitialTorch: false,
-            VideoCodec: "av1");
+            VideoCodec: "av1"
+        );
 
         List<string> exactArgs = StreamSession.BuildServerArgs(exactConfig, "12345678");
         Assert.Contains("camera_size=1920x1920", exactArgs);
@@ -278,14 +351,21 @@ public sealed class V4l2AndDiscoveryTests
         List<string> fallbackArgs = StreamSession.BuildServerArgs(fallbackConfig, "12345678");
         Assert.Contains("camera_ar=sensor", fallbackArgs);
         Assert.Contains("max_size=1920", fallbackArgs);
-        Assert.DoesNotContain(fallbackArgs, a => a.StartsWith("camera_size=", StringComparison.Ordinal));
+        Assert.DoesNotContain(fallbackArgs, a =>
+            a.StartsWith("camera_size=", StringComparison.Ordinal)
+        );
 
-        Assert.Equal(4, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C, 0x00, 0x0A, 0x0B]));
+        Assert.Equal(
+            4,
+            StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C, 0x00, 0x0A, 0x0B])
+        );
         Assert.Equal(4, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C, 0x00]));
         Assert.Equal(0, StreamSession.GetAv1ConfigHeaderStripLength([0x0A, 0x0B, 0x0C, 0x0D]));
         Assert.Equal(0, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C]));
 
-        Assert.True(StreamSession.IsRecoverableCameraDisconnectError("[server] WARN: Camera disconnected"));
+        Assert.True(
+            StreamSession.IsRecoverableCameraDisconnectError("[server] WARN: Camera disconnected")
+        );
         Assert.True(StreamSession.IsRecoverableCameraDisconnectError("CAMERA_IN_USE"));
         Assert.False(StreamSession.IsRecoverableCameraDisconnectError(string.Empty));
         Assert.False(StreamSession.IsRecoverableCameraDisconnectError("adb: device not found"));

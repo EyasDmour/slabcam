@@ -11,6 +11,7 @@ public sealed class SpinEffectTests
         private long _ticks;
 
         public override long TimestampFrequency => 10_000_000;
+
         public override long GetTimestamp() => _ticks;
 
         public void Advance(TimeSpan delta) =>
@@ -68,7 +69,16 @@ public sealed class SpinEffectTests
         Assert.True(leftInteriorY > rightInteriorY);
 
         // Exact edge-on viewing angle (turns=0.5 at t=0.5 -> 90 deg) renders black without crashing.
-        SpinMath.RenderSpinYuv420(src, dst, dims, 0.5, 0, 1, 0, new SpinOptions(TimeSpan.FromSeconds(1), Turns: 0.5));
+        SpinMath.RenderSpinYuv420(
+            src,
+            dst,
+            dims,
+            0.5,
+            0,
+            1,
+            0,
+            new SpinOptions(TimeSpan.FromSeconds(1), Turns: 0.5)
+        );
         Assert.Equal(16, dst[0]);
         Assert.Equal(16, dst[8 * dims.Width + 16]);
     }
@@ -80,7 +90,8 @@ public sealed class SpinEffectTests
         var spin = new SpinThatShitEffect(
             new SpinOptions(TimeSpan.FromMilliseconds(1000)),
             clock,
-            new Random(42));
+            new Random(42)
+        );
         var pipeline = new EffectPipeline([spin]);
 
         bool? lastState = null;
@@ -90,7 +101,13 @@ public sealed class SpinEffectTests
         byte[] src = new byte[dims.Yuv420Length];
         Array.Fill(src, (byte)150);
 
-        ReadOnlySpan<byte> idle = pipeline.ProcessFrame(src, dims, FrameTransform.Identity, TimeSpan.Zero, out bool appliedIdle);
+        ReadOnlySpan<byte> idle = pipeline.ProcessFrame(
+            src,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.Zero,
+            out bool appliedIdle
+        );
         Assert.False(appliedIdle);
         Assert.Equal(src.Length, idle.Length);
 
@@ -99,12 +116,24 @@ public sealed class SpinEffectTests
         Assert.True(lastState);
 
         clock.Advance(TimeSpan.FromMilliseconds(450));
-        ReadOnlySpan<byte> spun = pipeline.ProcessFrame(src, dims, FrameTransform.Identity, TimeSpan.FromMilliseconds(450), out bool appliedSpin);
+        ReadOnlySpan<byte> spun = pipeline.ProcessFrame(
+            src,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.FromMilliseconds(450),
+            out bool appliedSpin
+        );
         Assert.True(appliedSpin);
         Assert.Equal(16, spun[0]); // Black border around half-size card.
 
         clock.Advance(TimeSpan.FromMilliseconds(600));
-        _ = pipeline.ProcessFrame(src, dims, FrameTransform.Identity, TimeSpan.FromMilliseconds(1050), out bool appliedEnd);
+        _ = pipeline.ProcessFrame(
+            src,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.FromMilliseconds(1050),
+            out bool appliedEnd
+        );
         Assert.False(appliedEnd);
         Assert.False(spin.IsActive);
         Assert.False(lastState);

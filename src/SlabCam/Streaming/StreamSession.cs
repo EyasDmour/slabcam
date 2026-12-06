@@ -22,7 +22,13 @@ public delegate void PreviewFrameHandler(ReadOnlySpan<byte> bgraPixels, FrameDim
 public sealed partial class StreamSession : IAsyncDisposable
 {
     private readonly record struct ControlCommand(byte[] Payload);
-    private readonly record struct AttemptResult(bool ShouldRetry, int RetryDelayMs, bool WasHealthySession, bool DropCodecOptions = false);
+
+    private readonly record struct AttemptResult(
+        bool ShouldRetry,
+        int RetryDelayMs,
+        bool WasHealthySession,
+        bool DropCodecOptions = false
+    );
 
     private const int MaxStartupRetries = 2;
     private const int MaxMidStreamReconnects = 3;
@@ -96,11 +102,9 @@ public sealed partial class StreamSession : IAsyncDisposable
             throw new InvalidOperationException("StreamSession is already running.");
 
         _cts = new CancellationTokenSource();
-        _controlChannel = Channel.CreateUnbounded<ControlCommand>(new UnboundedChannelOptions
-        {
-            SingleReader = true,
-            SingleWriter = false,
-        });
+        _controlChannel = Channel.CreateUnbounded<ControlCommand>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }
+        );
 
         _zoomMin = Math.Max(0.1, config.ZoomMin);
         _zoomMax = Math.Max(_zoomMin, config.ZoomMax);
@@ -205,9 +209,14 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             for (int attempt = 0; !ct.IsCancellationRequested; attempt++)
             {
-                StreamConfig attemptConfig = attempt == 0
-                    ? config
-                    : config with { InitialZoom = _currentZoom, InitialTorch = _currentTorch };
+                StreamConfig attemptConfig =
+                    attempt == 0
+                        ? config
+                        : config with
+                        {
+                            InitialZoom = _currentZoom,
+                            InitialTorch = _currentTorch,
+                        };
 
                 if (attempt > 0)
                 {
@@ -216,12 +225,14 @@ public sealed partial class StreamSession : IAsyncDisposable
                 }
 
                 AttemptResult result = await RunAttemptAsync(
-                    attemptConfig,
-                    attempt,
-                    startupRetries < MaxStartupRetries,
-                    reconnects < MaxMidStreamReconnects,
-                    hasPriorReconnect: reconnects > 0,
-                    ct).ConfigureAwait(false);
+                        attemptConfig,
+                        attempt,
+                        startupRetries < MaxStartupRetries,
+                        reconnects < MaxMidStreamReconnects,
+                        hasPriorReconnect: reconnects > 0,
+                        ct
+                    )
+                    .ConfigureAwait(false);
 
                 if (result.WasHealthySession)
                     reconnects = 0;
@@ -265,7 +276,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         bool allowStartupRetry,
         bool allowReconnect,
         bool hasPriorReconnect,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         Process? serverProc = null;
         Process? ffmpegProc = null;
@@ -301,12 +313,21 @@ public sealed partial class StreamSession : IAsyncDisposable
                 await Task.WhenAny(serverErrTask, Task.Delay(150)).ConfigureAwait(false);
 
             string errTail = GetErrorTail();
-            bool wasHealthy = sessionOpened && openedAtTick != 0 &&
-                              Stopwatch.GetElapsedTime(openedAtTick).TotalSeconds >= HealthySessionSeconds;
+            bool wasHealthy =
+                sessionOpened
+                && openedAtTick != 0
+                && Stopwatch.GetElapsedTime(openedAtTick).TotalSeconds >= HealthySessionSeconds;
 
-            if (sessionOpened && IsRecoverableCameraDisconnectError(errTail) && (allowReconnect || wasHealthy))
+            if (
+                sessionOpened
+                && IsRecoverableCameraDisconnectError(errTail)
+                && (allowReconnect || wasHealthy)
+            )
             {
-                AppLog.Warn("StreamSession", $"Mid-stream camera eviction ({errTail}); auto-reconnecting in 1400ms...");
+                AppLog.Warn(
+                    "StreamSession",
+                    $"Mid-stream camera eviction ({errTail}); auto-reconnecting in 1400ms..."
+                );
                 return new AttemptResult(true, 1400, wasHealthy);
             }
 
@@ -314,25 +335,39 @@ public sealed partial class StreamSession : IAsyncDisposable
             {
                 if (hasPriorReconnect && allowReconnect)
                 {
-                    AppLog.Warn("StreamSession", $"Camera still busy during reconnect ({errTail}); retrying in 1200ms...");
+                    AppLog.Warn(
+                        "StreamSession",
+                        $"Camera still busy during reconnect ({errTail}); retrying in 1200ms..."
+                    );
                     return new AttemptResult(true, 1200, false);
                 }
 
                 if (allowStartupRetry)
                 {
                     int delayMs = attempt == 0 ? 700 : 1500;
-                    AppLog.Warn("StreamSession", $"Transient camera-busy startup failure ({errTail}); retrying in {delayMs}ms...");
+                    AppLog.Warn(
+                        "StreamSession",
+                        $"Transient camera-busy startup failure ({errTail}); retrying in {delayMs}ms..."
+                    );
                     return new AttemptResult(true, delayMs, false);
                 }
             }
 
-            if (!sessionOpened && !string.IsNullOrEmpty(config.VideoCodecOptions) && !IsTransientCameraBusyError(errTail))
+            if (
+                !sessionOpened
+                && !string.IsNullOrEmpty(config.VideoCodecOptions)
+                && !IsTransientCameraBusyError(errTail)
+            )
             {
-                AppLog.Warn("StreamSession", $"Startup failed with encoder hints ({config.VideoCodecOptions}): {errTail}; retrying once without them...");
+                AppLog.Warn(
+                    "StreamSession",
+                    $"Startup failed with encoder hints ({config.VideoCodecOptions}): {errTail}; retrying once without them..."
+                );
                 return new AttemptResult(true, 500, false, DropCodecOptions: true);
             }
 
-            string logLabel = ex is EndOfStreamException ? "EndOfStreamException" : "RunAttempt exception";
+            string logLabel =
+                ex is EndOfStreamException ? "EndOfStreamException" : "RunAttempt exception";
             AppLog.Error("StreamSession", $"{logLabel} errTail={errTail}", ex);
             string uiMessage = !string.IsNullOrEmpty(errTail)
                 ? errTail
@@ -362,37 +397,51 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             _adbBin = adbBin;
             _activeSerial = config.Serial;
-            AppLog.Info("StreamSession",
-                $"RunAttempt[{attempt}] start serial={config.Serial} codec={VideoPresets.NormalizeVideoCodec(config.VideoCodec)} " +
-                $"camId={config.CameraId} facing={config.CameraFacing} ar={config.AspectRatio} preset={config.ResolutionPreset} " +
-                $"fps={config.TargetFps} bitrate={config.BitrateBps} codecOpts={config.VideoCodecOptions ?? "<none>"} " +
-                $"orient={config.CaptureOrientation} zoom={config.InitialZoom:F2} vdev={config.VirtualDevice}");
+            AppLog.Info(
+                "StreamSession",
+                $"RunAttempt[{attempt}] start serial={config.Serial} codec={VideoPresets.NormalizeVideoCodec(config.VideoCodec)} "
+                    + $"camId={config.CameraId} facing={config.CameraFacing} ar={config.AspectRatio} preset={config.ResolutionPreset} "
+                    + $"fps={config.TargetFps} bitrate={config.BitrateBps} codecOpts={config.VideoCodecOptions ?? "<none>"} "
+                    + $"orient={config.CaptureOrientation} zoom={config.InitialZoom:F2} vdev={config.VirtualDevice}"
+            );
 
             long pushT0 = Stopwatch.GetTimestamp();
             var jarInfo = new FileInfo(serverJar);
             await RunSimpleProcessAsync(
-                adbBin,
-                ["-s", config.Serial, "push", serverJar, "/data/local/tmp/scrcpy-server.jar"],
-                "adb push failed.",
-                ct).ConfigureAwait(false);
-            AppLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                $"adb push ok ({jarInfo.Length} bytes) in {Stopwatch.GetElapsedTime(pushT0).TotalMilliseconds:F1}ms for {config.Serial}"));
+                    adbBin,
+                    ["-s", config.Serial, "push", serverJar, "/data/local/tmp/scrcpy-server.jar"],
+                    "adb push failed.",
+                    ct
+                )
+                .ConfigureAwait(false);
+            AppLog.Info(
+                "StreamSession",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"adb push ok ({jarInfo.Length} bytes) in {Stopwatch.GetElapsedTime(pushT0).TotalMilliseconds:F1}ms for {config.Serial}"
+                )
+            );
 
             int port = PickFreeLoopbackPort();
             string scid = $"{Random.Shared.Next() & 0x7FFFFFFF:x8}";
 
             await RunSimpleProcessAsync(
-                adbBin,
-                ["-s", config.Serial, "forward", $"tcp:{port}", $"localabstract:scrcpy_{scid}"],
-                "adb forward failed.",
-                ct).ConfigureAwait(false);
+                    adbBin,
+                    ["-s", config.Serial, "forward", $"tcp:{port}", $"localabstract:scrcpy_{scid}"],
+                    "adb forward failed.",
+                    ct
+                )
+                .ConfigureAwait(false);
             _forwardPort = port;
             forwardActive = true;
 
             List<string> serverArgs = BuildServerArgs(config, scid);
 
             ProcessStartInfo serverPsi = ToolPaths.CreateStartInfo(adbBin, serverArgs);
-            AppLog.Info("StreamSession", $"Launching scrcpy-server: {string.Join(' ', serverArgs)}");
+            AppLog.Info(
+                "StreamSession",
+                $"Launching scrcpy-server: {string.Join(' ', serverArgs)}"
+            );
             serverProc = Process.Start(serverPsi)
                 ?? throw new InvalidOperationException("Failed to start adb shell scrcpy-server.");
 
@@ -409,21 +458,46 @@ public sealed partial class StreamSession : IAsyncDisposable
             };
 
             serverOutTask = DrainServerStreamAsync(
-                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, UpdateErrorTail, attemptCt);
+                serverProc.StandardOutput,
+                treatAllLinesAsError: false,
+                onZoomLine,
+                UpdateErrorTail,
+                attemptCt
+            );
             serverErrTask = DrainServerStreamAsync(
-                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, UpdateErrorTail, attemptCt);
+                serverProc.StandardError,
+                treatAllLinesAsError: true,
+                onZoomLine,
+                UpdateErrorTail,
+                attemptCt
+            );
 
             long connectT0 = Stopwatch.GetTimestamp();
             videoClient = await ConnectVideoAndReadDummyAsync(
-                port, GetErrorTail, () => serverProc.HasExited, serverErrTask, ct).ConfigureAwait(false);
+                    port,
+                    GetErrorTail,
+                    () => serverProc.HasExited,
+                    serverErrTask,
+                    ct
+                )
+                .ConfigureAwait(false);
             NetworkStream videoStream = videoClient.GetStream();
 
             controlClient = new TcpClient { NoDelay = true };
             await controlClient.ConnectAsync(IPAddress.Loopback, port, ct).ConfigureAwait(false);
             NetworkStream controlStream = controlClient.GetStream();
-            controlWriterTask = DrainControlChannelAsync(controlStream, _controlChannel!, attemptCt);
-            AppLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                $"Video & control sockets connected on port {port} in {Stopwatch.GetElapsedTime(connectT0).TotalMilliseconds:F1}ms"));
+            controlWriterTask = DrainControlChannelAsync(
+                controlStream,
+                _controlChannel!,
+                attemptCt
+            );
+            AppLog.Info(
+                "StreamSession",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Video & control sockets connected on port {port} in {Stopwatch.GetElapsedTime(connectT0).TotalMilliseconds:F1}ms"
+                )
+            );
 
             string videoCodec = VideoPresets.NormalizeVideoCodec(config.VideoCodec);
             bool useIvf = VideoPresets.UsesIvfMuxing(videoCodec);
@@ -433,9 +507,14 @@ public sealed partial class StreamSession : IAsyncDisposable
             byte[] headerBuf = new byte[12];
             await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
             uint receivedCodecId = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
-            AppLog.Info("StreamSession", $"Received codec header 0x{receivedCodecId:x8} (expected 0x{VideoPresets.ScrcpyCodecId(videoCodec):x8} for {videoCodec})");
+            AppLog.Info(
+                "StreamSession",
+                $"Received codec header 0x{receivedCodecId:x8} (expected 0x{VideoPresets.ScrcpyCodecId(videoCodec):x8} for {videoCodec})"
+            );
             if (receivedCodecId != VideoPresets.ScrcpyCodecId(videoCodec))
-                throw new InvalidOperationException($"Unexpected scrcpy video codec header (0x{receivedCodecId:x8}).");
+                throw new InvalidOperationException(
+                    $"Unexpected scrcpy video codec header (0x{receivedCodecId:x8})."
+                );
 
             FrameDimensions streamDims = default;
             byte[] pktBuf = new byte[1024 * 1024];
@@ -460,16 +539,35 @@ public sealed partial class StreamSession : IAsyncDisposable
                 {
                     int w = (int)w1;
                     int h = (int)w2;
-                    AppLog.Info("StreamSession", $"Session resolution packet: {w}x{h} (prev={streamDims.Width}x{streamDims.Height} sinkOpen={_videoSink.IsOpen})");
+                    AppLog.Info(
+                        "StreamSession",
+                        $"Session resolution packet: {w}x{h} (prev={streamDims.Width}x{streamDims.Height} sinkOpen={_videoSink.IsOpen})"
+                    );
                     if (w <= 0 || h <= 0 || w > 8192 || h > 8192)
-                        throw new InvalidOperationException($"Invalid camera session resolution: {w}x{h}");
+                        throw new InvalidOperationException(
+                            $"Invalid camera session resolution: {w}x{h}"
+                        );
 
-                    if (!_videoSink.IsOpen ||
-                        _openSinkDims.Width != w || _openSinkDims.Height != h || _openSinkDevice != config.VirtualDevice)
+                    if (
+                        !_videoSink.IsOpen
+                        || _openSinkDims.Width != w
+                        || _openSinkDims.Height != h
+                        || _openSinkDevice != config.VirtualDevice
+                    )
                     {
                         double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
-                        if (!_videoSink.Open(config.VirtualDevice, w, h, sinkFps, out string? sinkErr))
-                            throw new InvalidOperationException(sinkErr ?? "Failed to open virtual camera sink.");
+                        if (
+                            !_videoSink.Open(
+                                config.VirtualDevice,
+                                w,
+                                h,
+                                sinkFps,
+                                out string? sinkErr
+                            )
+                        )
+                            throw new InvalidOperationException(
+                                sinkErr ?? "Failed to open virtual camera sink."
+                            );
 
                         _openSinkDims = new FrameDimensions(w, h);
                         _openSinkDevice = config.VirtualDevice;
@@ -483,16 +581,33 @@ public sealed partial class StreamSession : IAsyncDisposable
                         if (ffmpegProc is null)
                         {
                             ffmpegProc = StartFfmpegDecoder(ffmpegBin, videoCodec);
-                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, UpdateErrorTail, attemptCt);
-                            decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, attemptCt), attemptCt);
+                            ffmpegErrTask = DrainFfmpegErrorsAsync(
+                                ffmpegProc,
+                                UpdateErrorTail,
+                                attemptCt
+                            );
+                            decodeTask = Task.Run(
+                                () => ReadDecodedFramesAsync(ffmpegProc, streamDims, attemptCt),
+                                attemptCt
+                            );
 
                             if (useIvf)
                             {
                                 byte[] ivfHeader = new byte[IvfFileHeaderSize];
                                 double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
-                                WriteIvfFileHeader(ivfHeader, "AV01", w, h, (uint)Math.Max(1, (int)Math.Round(sinkFps)));
-                                await ffmpegProc.StandardInput.BaseStream.WriteAsync(ivfHeader, ct).ConfigureAwait(false);
-                                await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+                                WriteIvfFileHeader(
+                                    ivfHeader,
+                                    "AV01",
+                                    w,
+                                    h,
+                                    (uint)Math.Max(1, (int)Math.Round(sinkFps))
+                                );
+                                await ffmpegProc
+                                    .StandardInput.BaseStream.WriteAsync(ivfHeader, ct)
+                                    .ConfigureAwait(false);
+                                await ffmpegProc
+                                    .StandardInput.BaseStream.FlushAsync(ct)
+                                    .ConfigureAwait(false);
                             }
                         }
 
@@ -503,7 +618,9 @@ public sealed partial class StreamSession : IAsyncDisposable
                 {
                     int pktSize = (int)w2;
                     if (pktSize < 0 || pktSize > 32 * 1024 * 1024)
-                        throw new InvalidOperationException($"Corrupt video packet size ({pktSize} bytes).");
+                        throw new InvalidOperationException(
+                            $"Corrupt video packet size ({pktSize} bytes)."
+                        );
 
                     int headerOffset = useIvf ? IvfFrameHeaderSize : 0;
                     if (headerOffset + pktSize > pktBuf.Length)
@@ -511,17 +628,29 @@ public sealed partial class StreamSession : IAsyncDisposable
 
                     if (pktSize > 0)
                     {
-                        await ReadExactAsync(videoStream, pktBuf.AsMemory(headerOffset, pktSize), ct).ConfigureAwait(false);
+                        await ReadExactAsync(
+                                videoStream,
+                                pktBuf.AsMemory(headerOffset, pktSize),
+                                ct
+                            )
+                            .ConfigureAwait(false);
                         long nowPkt = Stopwatch.GetTimestamp();
                         if (lastPktTick != 0)
                         {
-                            double gap = Stopwatch.GetElapsedTime(lastPktTick, nowPkt).TotalMilliseconds;
+                            double gap = Stopwatch
+                                .GetElapsedTime(lastPktTick, nowPkt)
+                                .TotalMilliseconds;
                             if (gap > pktMaxGapMs)
                                 pktMaxGapMs = gap;
                             if (gap > 150.0)
                             {
-                                AppLog.Warn("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                                    $"Large packet gap: {gap:F1}ms size={pktSize}"));
+                                AppLog.Warn(
+                                    "StreamSession",
+                                    string.Create(
+                                        CultureInfo.InvariantCulture,
+                                        $"Large packet gap: {gap:F1}ms size={pktSize}"
+                                    )
+                                );
                             }
                         }
                         lastPktTick = nowPkt;
@@ -529,12 +658,19 @@ public sealed partial class StreamSession : IAsyncDisposable
                         if (pktSize > pktMaxSize)
                             pktMaxSize = pktSize;
                         bwBytes += pktSize;
-                        double bwElapsedSec = Stopwatch.GetElapsedTime(bwWindowStart, nowPkt).TotalSeconds;
+                        double bwElapsedSec = Stopwatch
+                            .GetElapsedTime(bwWindowStart, nowPkt)
+                            .TotalSeconds;
                         if (bwElapsedSec >= 1.0)
                         {
                             double mbps = (bwBytes * 8.0) / (bwElapsedSec * 1_000_000.0);
-                            AppLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                                $"In 1s: pkts={pktCount} ({pktCount / bwElapsedSec:F1}/s) {mbps:F2} Mbps maxPkt={pktMaxSize}B maxGap={pktMaxGapMs:F1}ms"));
+                            AppLog.Info(
+                                "StreamSession",
+                                string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"In 1s: pkts={pktCount} ({pktCount / bwElapsedSec:F1}/s) {mbps:F2} Mbps maxPkt={pktMaxSize}B maxGap={pktMaxGapMs:F1}ms"
+                                )
+                            );
                             bwBytes = 0;
                             pktCount = 0;
                             pktMaxSize = 0;
@@ -547,29 +683,50 @@ public sealed partial class StreamSession : IAsyncDisposable
                         {
                             if (useIvf)
                             {
-                                int strip = GetAv1ConfigHeaderStripLength(pktBuf.AsSpan(headerOffset, pktSize));
+                                int strip = GetAv1ConfigHeaderStripLength(
+                                    pktBuf.AsSpan(headerOffset, pktSize)
+                                );
                                 int payloadLen = pktSize - strip;
                                 if (payloadLen > 0)
                                 {
-                                    WriteIvfFrameHeader(pktBuf.AsSpan(strip, IvfFrameHeaderSize), payloadLen, ivfFrameIndex++);
-                                    await ffmpegProc.StandardInput.BaseStream
-                                        .WriteAsync(pktBuf.AsMemory(strip, IvfFrameHeaderSize + payloadLen), ct)
+                                    WriteIvfFrameHeader(
+                                        pktBuf.AsSpan(strip, IvfFrameHeaderSize),
+                                        payloadLen,
+                                        ivfFrameIndex++
+                                    );
+                                    await ffmpegProc
+                                        .StandardInput.BaseStream.WriteAsync(
+                                            pktBuf.AsMemory(strip, IvfFrameHeaderSize + payloadLen),
+                                            ct
+                                        )
                                         .ConfigureAwait(false);
-                                    await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+                                    await ffmpegProc
+                                        .StandardInput.BaseStream.FlushAsync(ct)
+                                        .ConfigureAwait(false);
                                 }
                             }
                             else
                             {
-                                await ffmpegProc.StandardInput.BaseStream
-                                    .WriteAsync(pktBuf.AsMemory(0, pktSize), ct)
+                                await ffmpegProc
+                                    .StandardInput.BaseStream.WriteAsync(
+                                        pktBuf.AsMemory(0, pktSize),
+                                        ct
+                                    )
                                     .ConfigureAwait(false);
-                                await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+                                await ffmpegProc
+                                    .StandardInput.BaseStream.FlushAsync(ct)
+                                    .ConfigureAwait(false);
                             }
                         }
                         else if (ffmpegProc is { HasExited: true })
                         {
-                            AppLog.Error("StreamSession", $"ffmpeg decoder exited unexpectedly with code {ffmpegProc.ExitCode}");
-                            throw new InvalidOperationException($"ffmpeg decoder exited unexpectedly (code {ffmpegProc.ExitCode}).");
+                            AppLog.Error(
+                                "StreamSession",
+                                $"ffmpeg decoder exited unexpectedly with code {ffmpegProc.ExitCode}"
+                            );
+                            throw new InvalidOperationException(
+                                $"ffmpeg decoder exited unexpectedly (code {ffmpegProc.ExitCode})."
+                            );
                         }
                     }
                 }
@@ -578,8 +735,10 @@ public sealed partial class StreamSession : IAsyncDisposable
             if (decodeTask is not null)
                 await decodeTask.ConfigureAwait(false);
 
-            bool wasHealthy = sessionOpened && openedAtTick != 0 &&
-                              Stopwatch.GetElapsedTime(openedAtTick).TotalSeconds >= HealthySessionSeconds;
+            bool wasHealthy =
+                sessionOpened
+                && openedAtTick != 0
+                && Stopwatch.GetElapsedTime(openedAtTick).TotalSeconds >= HealthySessionSeconds;
             return new AttemptResult(false, 0, wasHealthy);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -601,12 +760,19 @@ public sealed partial class StreamSession : IAsyncDisposable
             KillProcess(ffmpegProc);
             StopServerProcess(serverProc, config.TargetFps > 60 ? 3500 : 1500);
 
-            if (forwardActive && _forwardPort > 0 && !string.IsNullOrEmpty(_adbBin) && !string.IsNullOrEmpty(_activeSerial))
+            if (
+                forwardActive
+                && _forwardPort > 0
+                && !string.IsNullOrEmpty(_adbBin)
+                && !string.IsNullOrEmpty(_activeSerial)
+            )
             {
                 try
                 {
                     ProcessStartInfo rmPsi = ToolPaths.CreateStartInfo(
-                        _adbBin, ["-s", _activeSerial, "forward", "--remove", $"tcp:{_forwardPort}"]);
+                        _adbBin,
+                        ["-s", _activeSerial, "forward", "--remove", $"tcp:{_forwardPort}"]
+                    );
                     using Process? rm = Process.Start(rmPsi);
                     rm?.WaitForExit(1000);
                 }
@@ -620,20 +786,36 @@ public sealed partial class StreamSession : IAsyncDisposable
                 await controlWriterTask.ConfigureAwait(false);
             if (serverOutTask is not null)
             {
-                try { await serverOutTask.ConfigureAwait(false); } catch { }
+                try
+                {
+                    await serverOutTask.ConfigureAwait(false);
+                }
+                catch { }
             }
             if (serverErrTask is not null)
             {
-                try { await serverErrTask.ConfigureAwait(false); } catch { }
+                try
+                {
+                    await serverErrTask.ConfigureAwait(false);
+                }
+                catch { }
             }
             if (ffmpegErrTask is not null)
             {
-                try { await ffmpegErrTask.ConfigureAwait(false); } catch { }
+                try
+                {
+                    await ffmpegErrTask.ConfigureAwait(false);
+                }
+                catch { }
             }
         }
     }
 
-    private async Task ReadDecodedFramesAsync(Process ffmpegProc, FrameDimensions dims, CancellationToken ct)
+    private async Task ReadDecodedFramesAsync(
+        Process ffmpegProc,
+        FrameDimensions dims,
+        CancellationToken ct
+    )
     {
         int frameBytes = dims.Yuv420Length;
         if (_rawAccum.Length < frameBytes * 2)
@@ -647,7 +829,10 @@ public sealed partial class StreamSession : IAsyncDisposable
 
         using var previewSignal = new SemaphoreSlim(0, 1);
         using var previewCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task previewTask = Task.Run(() => RunPreviewWorkerAsync(previewSignal, previewCts.Token), CancellationToken.None);
+        Task previewTask = Task.Run(
+            () => RunPreviewWorkerAsync(previewSignal, previewCts.Token),
+            CancellationToken.None
+        );
 
         int buffered = 0;
         long sessionStartTick = Stopwatch.GetTimestamp();
@@ -665,10 +850,15 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (buffered == _rawAccum.Length)
                     Array.Resize(ref _rawAccum, _rawAccum.Length * 2);
 
-                int read = await stdout.ReadAsync(_rawAccum.AsMemory(buffered), ct).ConfigureAwait(false);
+                int read = await stdout
+                    .ReadAsync(_rawAccum.AsMemory(buffered), ct)
+                    .ConfigureAwait(false);
                 if (read <= 0)
                 {
-                    AppLog.Warn("StreamSession", $"ffmpeg stdout EOF (buffered={buffered} frameBytes={frameBytes})");
+                    AppLog.Warn(
+                        "StreamSession",
+                        $"ffmpeg stdout EOF (buffered={buffered} frameBytes={frameBytes})"
+                    );
                     break;
                 }
 
@@ -691,7 +881,13 @@ public sealed partial class StreamSession : IAsyncDisposable
 
                 TimeSpan timestamp = Stopwatch.GetElapsedTime(sessionStartTick);
                 ReadOnlySpan<byte> rawFrame = _rawAccum.AsSpan(latestOffset, frameBytes);
-                ReadOnlySpan<byte> processed = _pipeline.ProcessFrame(rawFrame, dims, tf, timestamp, out bool anyEffectApplied);
+                ReadOnlySpan<byte> processed = _pipeline.ProcessFrame(
+                    rawFrame,
+                    dims,
+                    tf,
+                    timestamp,
+                    out bool anyEffectApplied
+                );
 
                 if (!_videoSink.WriteFrame(processed))
                     sinkFails++;
@@ -701,8 +897,13 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (fpsElapsedSec >= 1.0)
                 {
                     double fps = fpsFrames / fpsElapsedSec;
-                    AppLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                        $"Decode 1s: frames={fpsFrames} ({fps:F1}fps) burstDropped={burstDropped} sinkFails={sinkFails} dims={dims.Width}x{dims.Height}"));
+                    AppLog.Info(
+                        "StreamSession",
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"Decode 1s: frames={fpsFrames} ({fps:F1}fps) burstDropped={burstDropped} sinkFails={sinkFails} dims={dims.Width}x{dims.Height}"
+                        )
+                    );
                     fpsFrames = 0;
                     burstDropped = 0;
                     sinkFails = 0;
@@ -711,8 +912,14 @@ public sealed partial class StreamSession : IAsyncDisposable
                 }
 
                 long nowTick = Stopwatch.GetTimestamp();
-                if (PreviewFrameReady is not null &&
-                    (previewLastTick == 0 || Stopwatch.GetElapsedTime(previewLastTick, nowTick).TotalMilliseconds >= 7.0))
+                if (
+                    PreviewFrameReady is not null
+                    && (
+                        previewLastTick == 0
+                        || Stopwatch.GetElapsedTime(previewLastTick, nowTick).TotalMilliseconds
+                            >= 7.0
+                    )
+                )
                 {
                     previewLastTick = nowTick;
                     ReadOnlySpan<byte> previewSrc = anyEffectApplied ? processed : rawFrame;
@@ -726,7 +933,10 @@ public sealed partial class StreamSession : IAsyncDisposable
                     bool shouldSignal;
                     lock (_previewLock)
                     {
-                        (_previewWriteYuv, _previewMailboxYuv) = (_previewMailboxYuv, _previewWriteYuv);
+                        (_previewWriteYuv, _previewMailboxYuv) = (
+                            _previewMailboxYuv,
+                            _previewWriteYuv
+                        );
                         _previewMailboxDims = dims;
                         _previewMailboxMirror = previewMirror;
                         _previewMailboxFlip = previewFlip;
@@ -781,7 +991,10 @@ public sealed partial class StreamSession : IAsyncDisposable
                     mirror = _previewMailboxMirror;
                     flip = _previewMailboxFlip;
                     _hasPreviewMailbox = false;
-                    (_previewWorkerYuv, _previewMailboxYuv) = (_previewMailboxYuv, _previewWorkerYuv);
+                    (_previewWorkerYuv, _previewMailboxYuv) = (
+                        _previewMailboxYuv,
+                        _previewWorkerYuv
+                    );
                 }
 
                 int srcLen = srcDims.Yuv420Length;
@@ -789,7 +1002,13 @@ public sealed partial class StreamSession : IAsyncDisposable
                     continue;
 
                 FrameDimensions previewSize = _previewConverter.Yuv420ToBgra32(
-                    _previewWorkerYuv.AsSpan(0, srcLen), srcDims, _previewBgra, mirror, flip, 960);
+                    _previewWorkerYuv.AsSpan(0, srcLen),
+                    srcDims,
+                    _previewBgra,
+                    mirror,
+                    flip,
+                    960
+                );
 
                 if (previewSize.IsValid)
                 {
@@ -804,11 +1023,17 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 
-    private static async Task DrainControlChannelAsync(NetworkStream stream, Channel<ControlCommand> channel, CancellationToken ct)
+    private static async Task DrainControlChannelAsync(
+        NetworkStream stream,
+        Channel<ControlCommand> channel,
+        CancellationToken ct
+    )
     {
         try
         {
-            await foreach (ControlCommand cmd in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach (
+                ControlCommand cmd in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false)
+            )
             {
                 await stream.WriteAsync(cmd.Payload, ct).ConfigureAwait(false);
                 await stream.FlushAsync(ct).ConfigureAwait(false);
@@ -824,7 +1049,8 @@ public sealed partial class StreamSession : IAsyncDisposable
     {
         List<string> serverArgs =
         [
-            "-s", config.Serial,
+            "-s",
+            config.Serial,
             "shell",
             "CLASSPATH=/data/local/tmp/scrcpy-server.jar",
             "app_process",
@@ -862,7 +1088,11 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         else
         {
-            serverArgs.Add(config.AspectRatio == "native" ? "camera_ar=sensor" : $"camera_ar={config.AspectRatio}");
+            serverArgs.Add(
+                config.AspectRatio == "native"
+                    ? "camera_ar=sensor"
+                    : $"camera_ar={config.AspectRatio}"
+            );
             int maxSize = VideoPresets.PresetMaxSize(config.ResolutionPreset, config.AspectRatio);
             if (maxSize > 0)
                 serverArgs.Add($"max_size={maxSize}");
@@ -879,7 +1109,9 @@ public sealed partial class StreamSession : IAsyncDisposable
             serverArgs.Add($"capture_orientation={config.CaptureOrientation}");
 
         if (Math.Abs(config.InitialZoom - 1.0) > 0.005)
-            serverArgs.Add(string.Create(CultureInfo.InvariantCulture, $"camera_zoom={config.InitialZoom:F2}"));
+            serverArgs.Add(
+                string.Create(CultureInfo.InvariantCulture, $"camera_zoom={config.InitialZoom:F2}")
+            );
 
         if (config.InitialTorch)
             serverArgs.Add("camera_torch=true");
@@ -890,7 +1122,13 @@ public sealed partial class StreamSession : IAsyncDisposable
     internal static int GetAv1ConfigHeaderStripLength(ReadOnlySpan<byte> packet) =>
         packet.Length >= 4 && packet[0] == 0x81 ? 4 : 0;
 
-    internal static void WriteIvfFileHeader(Span<byte> dst, string fourCc, int width, int height, uint fps)
+    internal static void WriteIvfFileHeader(
+        Span<byte> dst,
+        string fourCc,
+        int width,
+        int height,
+        uint fps
+    )
     {
         dst[0] = (byte)'D';
         dst[1] = (byte)'K';
@@ -899,8 +1137,14 @@ public sealed partial class StreamSession : IAsyncDisposable
         BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(4, 2), 0);
         BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(6, 2), 32);
         Encoding.ASCII.GetBytes(fourCc.AsSpan(0, 4), dst.Slice(8, 4));
-        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(12, 2), (ushort)Math.Clamp(width, 1, ushort.MaxValue));
-        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(14, 2), (ushort)Math.Clamp(height, 1, ushort.MaxValue));
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            dst.Slice(12, 2),
+            (ushort)Math.Clamp(width, 1, ushort.MaxValue)
+        );
+        BinaryPrimitives.WriteUInt16LittleEndian(
+            dst.Slice(14, 2),
+            (ushort)Math.Clamp(height, 1, ushort.MaxValue)
+        );
         BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(16, 4), Math.Max(1u, fps));
         BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(20, 4), 1u);
         BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(24, 4), 0u);
@@ -919,13 +1163,20 @@ public sealed partial class StreamSession : IAsyncDisposable
         List<string> args =
         [
             "-hide_banner",
-            "-loglevel", "error",
-            "-flags", "low_delay",
-            "-fpsprobesize", "0",
-            "-analyzeduration", "100000",
-            "-f", inputFormat,
-            "-i", "pipe:0",
-            "-fps_mode", "passthrough",
+            "-loglevel",
+            "error",
+            "-flags",
+            "low_delay",
+            "-fpsprobesize",
+            "0",
+            "-analyzeduration",
+            "100000",
+            "-f",
+            inputFormat,
+            "-i",
+            "pipe:0",
+            "-fps_mode",
+            "passthrough",
         ];
 
         if (VideoPresets.UsesIvfMuxing(videoCodec))
@@ -934,13 +1185,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             args.Add("demux");
         }
 
-        args.AddRange(
-        [
-            "-f", "rawvideo",
-            "-pix_fmt", "yuv420p",
-            "-flush_packets", "1",
-            "pipe:1",
-        ]);
+        args.AddRange(["-f", "rawvideo", "-pix_fmt", "yuv420p", "-flush_packets", "1", "pipe:1"]);
 
         ProcessStartInfo psi = ToolPaths.CreateStartInfo(ffmpegBin, args);
         psi.RedirectStandardInput = true;
@@ -990,7 +1235,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         bool treatAllLinesAsError,
         Action<double> onZoom,
         Action<string> onErrorLine,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         try
         {
@@ -1001,9 +1247,15 @@ public sealed partial class StreamSession : IAsyncDisposable
                     break;
 
                 Match m = ServerZoomRegex().Match(line);
-                if (m.Success &&
-                    double.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out double z) &&
-                    z > 0.0)
+                if (
+                    m.Success
+                    && double.TryParse(
+                        m.Groups[1].Value,
+                        CultureInfo.InvariantCulture,
+                        out double z
+                    )
+                    && z > 0.0
+                )
                 {
                     onZoom(z);
                 }
@@ -1012,10 +1264,15 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (trimmed.Length > 0)
                 {
                     AppLog.Info(treatAllLinesAsError ? "scrcpy-err" : "scrcpy-out", trimmed);
-                    if (treatAllLinesAsError ||
-                        trimmed.Contains("ERROR:", StringComparison.Ordinal) ||
-                        trimmed.Contains("Exception", StringComparison.Ordinal) ||
-                        trimmed.Contains("Camera disconnected", StringComparison.OrdinalIgnoreCase))
+                    if (
+                        treatAllLinesAsError
+                        || trimmed.Contains("ERROR:", StringComparison.Ordinal)
+                        || trimmed.Contains("Exception", StringComparison.Ordinal)
+                        || trimmed.Contains(
+                            "Camera disconnected",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
                     {
                         onErrorLine(trimmed);
                     }
@@ -1028,13 +1285,19 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 
-    private static async Task DrainFfmpegErrorsAsync(Process ffmpegProc, Action<string> onErrorLine, CancellationToken ct)
+    private static async Task DrainFfmpegErrorsAsync(
+        Process ffmpegProc,
+        Action<string> onErrorLine,
+        CancellationToken ct
+    )
     {
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                string? line = await ffmpegProc.StandardError.ReadLineAsync(ct).ConfigureAwait(false);
+                string? line = await ffmpegProc
+                    .StandardError.ReadLineAsync(ct)
+                    .ConfigureAwait(false);
                 if (line is null)
                     break;
                 string trimmed = line.Trim();
@@ -1056,7 +1319,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         Func<string> getErrorTail,
         Func<bool> hasServerExited,
         Task? serverErrTask,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         long startTick = Stopwatch.GetTimestamp();
         byte[] dummy = new byte[1];
@@ -1065,9 +1329,11 @@ public sealed partial class StreamSession : IAsyncDisposable
             if (Stopwatch.GetElapsedTime(startTick).TotalMilliseconds > 5000)
             {
                 string tail = getErrorTail();
-                throw new TimeoutException(string.IsNullOrEmpty(tail)
-                    ? "Timed out connecting to phone camera socket."
-                    : tail);
+                throw new TimeoutException(
+                    string.IsNullOrEmpty(tail)
+                        ? "Timed out connecting to phone camera socket."
+                        : tail
+                );
             }
 
             if (hasServerExited())
@@ -1075,9 +1341,9 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (serverErrTask is not null)
                     await Task.WhenAny(serverErrTask, Task.Delay(150, ct)).ConfigureAwait(false);
                 string tail = getErrorTail();
-                throw new InvalidOperationException(string.IsNullOrEmpty(tail)
-                    ? "Phone camera server exited unexpectedly."
-                    : tail);
+                throw new InvalidOperationException(
+                    string.IsNullOrEmpty(tail) ? "Phone camera server exited unexpectedly." : tail
+                );
             }
 
             var client = new TcpClient { NoDelay = true };
@@ -1104,7 +1370,11 @@ public sealed partial class StreamSession : IAsyncDisposable
         throw new OperationCanceledException(ct);
     }
 
-    private static async Task ReadExactAsync(Stream stream, Memory<byte> destination, CancellationToken ct)
+    private static async Task ReadExactAsync(
+        Stream stream,
+        Memory<byte> destination,
+        CancellationToken ct
+    )
     {
         int readTotal = 0;
         while (readTotal < destination.Length)
@@ -1116,7 +1386,12 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 
-    private static async Task RunSimpleProcessAsync(string fileName, string[] args, string fallbackError, CancellationToken ct)
+    private static async Task RunSimpleProcessAsync(
+        string fileName,
+        string[] args,
+        string fallbackError,
+        CancellationToken ct
+    )
     {
         ProcessStartInfo psi = ToolPaths.CreateStartInfo(fileName, args);
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException(fallbackError);
@@ -1137,7 +1412,11 @@ public sealed partial class StreamSession : IAsyncDisposable
     }
 
     private static long ZoomToStep(double zoom) =>
-        (long)Math.Round(Math.Log(Math.Max(0.1, zoom)) / Math.Log(1.0625), MidpointRounding.AwayFromZero);
+        (long)
+            Math.Round(
+                Math.Log(Math.Max(0.1, zoom)) / Math.Log(1.0625),
+                MidpointRounding.AwayFromZero
+            );
 
     private static bool DecrementIfPositive(ref int location)
     {
@@ -1157,10 +1436,12 @@ public sealed partial class StreamSession : IAsyncDisposable
             return current;
 
         string trimmed = candidate.Trim();
-        if (trimmed.Length == 0 ||
-            trimmed.StartsWith("at ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("... ", StringComparison.Ordinal) ||
-            trimmed.StartsWith("Suppressed:", StringComparison.Ordinal))
+        if (
+            trimmed.Length == 0
+            || trimmed.StartsWith("at ", StringComparison.Ordinal)
+            || trimmed.StartsWith("... ", StringComparison.Ordinal)
+            || trimmed.StartsWith("Suppressed:", StringComparison.Ordinal)
+        )
         {
             return current;
         }
@@ -1172,11 +1453,18 @@ public sealed partial class StreamSession : IAsyncDisposable
             ? trimmed["Caused by:".Length..].Trim()
             : trimmed;
 
-        if (string.IsNullOrEmpty(current) || candPrio > curPrio || (candPrio == curPrio && curPrio <= 1))
+        if (
+            string.IsNullOrEmpty(current)
+            || candPrio > curPrio
+            || (candPrio == curPrio && curPrio <= 1)
+        )
             return cleaned;
 
-        if (candPrio == 3 && current.Contains("java.io.IOException", StringComparison.Ordinal) &&
-            !cleaned.Contains("java.io.IOException", StringComparison.Ordinal))
+        if (
+            candPrio == 3
+            && current.Contains("java.io.IOException", StringComparison.Ordinal)
+            && !cleaned.Contains("java.io.IOException", StringComparison.Ordinal)
+        )
         {
             return cleaned;
         }
@@ -1189,12 +1477,18 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (string.IsNullOrEmpty(error))
             return false;
 
-        return error.Contains("CameraAccessException", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("CAMERA_IN_USE", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("MAX_CAMERAS_IN_USE", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("system-wide limit for number of open cameras", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("Unable to retrieve camera characteristics", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("already in use", StringComparison.OrdinalIgnoreCase);
+        return error.Contains("CameraAccessException", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("CAMERA_IN_USE", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("MAX_CAMERAS_IN_USE", StringComparison.OrdinalIgnoreCase)
+            || error.Contains(
+                "system-wide limit for number of open cameras",
+                StringComparison.OrdinalIgnoreCase
+            )
+            || error.Contains(
+                "Unable to retrieve camera characteristics",
+                StringComparison.OrdinalIgnoreCase
+            )
+            || error.Contains("already in use", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsRecoverableCameraDisconnectError(string error)
@@ -1202,10 +1496,10 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (string.IsNullOrEmpty(error))
             return false;
 
-        return error.Contains("Camera disconnected", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("CAMERA_DISCONNECTED", StringComparison.OrdinalIgnoreCase) ||
-               error.Contains("CAMERA_ERROR", StringComparison.OrdinalIgnoreCase) ||
-               IsTransientCameraBusyError(error);
+        return error.Contains("Camera disconnected", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("CAMERA_DISCONNECTED", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("CAMERA_ERROR", StringComparison.OrdinalIgnoreCase)
+            || IsTransientCameraBusyError(error);
     }
 
     private static int GetErrorPriority(string line)
@@ -1213,17 +1507,26 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (string.IsNullOrWhiteSpace(line))
             return -1;
 
-        if (line.Contains("CameraAccessException", StringComparison.Ordinal) ||
-            line.StartsWith("Caused by:", StringComparison.Ordinal))
+        if (
+            line.Contains("CameraAccessException", StringComparison.Ordinal)
+            || line.StartsWith("Caused by:", StringComparison.Ordinal)
+        )
             return 3;
 
-        if (line.Contains("Camera disconnected", StringComparison.Ordinal) ||
-            (line.Contains("ERROR:", StringComparison.Ordinal) && !line.Contains("Video encoding error", StringComparison.Ordinal)))
+        if (
+            line.Contains("Camera disconnected", StringComparison.Ordinal)
+            || (
+                line.Contains("ERROR:", StringComparison.Ordinal)
+                && !line.Contains("Video encoding error", StringComparison.Ordinal)
+            )
+        )
             return 2;
 
-        if (line.Contains("Exception", StringComparison.Ordinal) ||
-            line.Contains("WARN:", StringComparison.Ordinal) ||
-            line.Contains("ERROR:", StringComparison.Ordinal))
+        if (
+            line.Contains("Exception", StringComparison.Ordinal)
+            || line.Contains("WARN:", StringComparison.Ordinal)
+            || line.Contains("ERROR:", StringComparison.Ordinal)
+        )
             return 1;
 
         return 0;
@@ -1241,13 +1544,21 @@ public sealed partial class StreamSession : IAsyncDisposable
                 long waitStart = Stopwatch.GetTimestamp();
                 if (proc.WaitForExit(gracefulWaitMs))
                 {
-                    AppLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
-                        $"scrcpy-server exited gracefully in {Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds:F0}ms (code={proc.ExitCode})"));
+                    AppLog.Info(
+                        "StreamSession",
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"scrcpy-server exited gracefully in {Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds:F0}ms (code={proc.ExitCode})"
+                        )
+                    );
                     proc.Dispose();
                     return;
                 }
 
-                AppLog.Warn("StreamSession", $"scrcpy-server did not exit within {gracefulWaitMs}ms; forcing process tree kill.");
+                AppLog.Warn(
+                    "StreamSession",
+                    $"scrcpy-server did not exit within {gracefulWaitMs}ms; forcing process tree kill."
+                );
             }
             else
             {

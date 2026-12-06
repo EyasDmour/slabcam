@@ -59,35 +59,56 @@ public sealed class App : Application
         Styles.Add(new FluentTheme());
 
         // Shared look for every flat "slab" button.
-        Styles.Add(new Style(x => x.OfType<Button>().Class("slab"))
-        {
-            Setters =
+        Styles.Add(
+            new Style(x => x.OfType<Button>().Class("slab"))
             {
-                new Setter(TemplatedControl.CornerRadiusProperty, new DynamicResourceExtension("ThemeCornerRadius")),
-                new Setter(TemplatedControl.ForegroundProperty, new DynamicResourceExtension("ThemeForegroundBrush")),
-                new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 7)),
-                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
-                new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center),
-            },
-        });
+                Setters =
+                {
+                    new Setter(
+                        TemplatedControl.CornerRadiusProperty,
+                        new DynamicResourceExtension("ThemeCornerRadius")
+                    ),
+                    new Setter(
+                        TemplatedControl.ForegroundProperty,
+                        new DynamicResourceExtension("ThemeForegroundBrush")
+                    ),
+                    new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 7)),
+                    new Setter(
+                        ContentControl.HorizontalContentAlignmentProperty,
+                        HorizontalAlignment.Center
+                    ),
+                    new Setter(
+                        ContentControl.VerticalContentAlignmentProperty,
+                        VerticalAlignment.Center
+                    ),
+                },
+            }
+        );
 
         // Accent-filled variants. "primary" is the main action, "active" marks a toggled state.
         // Both need the ContentPresenter inside the Fluent button template restyled explicitly,
         // otherwise the theme's own presenter background wins.
         foreach (string variant in new[] { "primary", "active" })
         {
-            foreach (Style style in AccentVariantStyles(variant, includePressed: variant == "primary"))
+            foreach (
+                Style style in AccentVariantStyles(variant, includePressed: variant == "primary")
+            )
                 Styles.Add(style);
         }
 
-        Styles.Add(new Style(x => x.OfType<ComboBox>().Class("slab"))
-        {
-            Setters =
+        Styles.Add(
+            new Style(x => x.OfType<ComboBox>().Class("slab"))
             {
-                new Setter(TemplatedControl.CornerRadiusProperty, new DynamicResourceExtension("ThemeCornerRadius")),
-                new Setter(Layoutable.HorizontalAlignmentProperty, HorizontalAlignment.Stretch),
-            },
-        });
+                Setters =
+                {
+                    new Setter(
+                        TemplatedControl.CornerRadiusProperty,
+                        new DynamicResourceExtension("ThemeCornerRadius")
+                    ),
+                    new Setter(Layoutable.HorizontalAlignmentProperty, HorizontalAlignment.Stretch),
+                },
+            }
+        );
     }
 
     /// <summary>
@@ -100,8 +121,14 @@ public sealed class App : Application
         {
             Setters =
             {
-                new Setter(TemplatedControl.BackgroundProperty, new DynamicResourceExtension("ThemeAccentBrush")),
-                new Setter(TemplatedControl.ForegroundProperty, new DynamicResourceExtension("ThemeAccentForegroundBrush")),
+                new Setter(
+                    TemplatedControl.BackgroundProperty,
+                    new DynamicResourceExtension("ThemeAccentBrush")
+                ),
+                new Setter(
+                    TemplatedControl.ForegroundProperty,
+                    new DynamicResourceExtension("ThemeAccentForegroundBrush")
+                ),
                 new Setter(TemplatedControl.FontWeightProperty, FontWeight.SemiBold),
             },
         };
@@ -110,16 +137,26 @@ public sealed class App : Application
         {
             Setters =
             {
-                new Setter(TemplatedControl.BackgroundProperty, new DynamicResourceExtension("ThemeAccentBrush")),
-                new Setter(TemplatedControl.ForegroundProperty, new DynamicResourceExtension("ThemeAccentForegroundBrush")),
+                new Setter(
+                    TemplatedControl.BackgroundProperty,
+                    new DynamicResourceExtension("ThemeAccentBrush")
+                ),
+                new Setter(
+                    TemplatedControl.ForegroundProperty,
+                    new DynamicResourceExtension("ThemeAccentForegroundBrush")
+                ),
             },
         };
 
         // XAML wrote hover/press as :pointerover/:pressed on the presenter, but Avalonia 12 keeps
         // pseudo-class selectors non-public. IsPointerOver/IsPressed on the Button itself is the
         // equivalent — opacity is painted over the whole button either way.
-        yield return new Style(x => x.OfType<Button>().Class("slab").Class(variant)
-                .PropertyEquals(InputElement.IsPointerOverProperty, true))
+        yield return new Style(x =>
+            x.OfType<Button>()
+                .Class("slab")
+                .Class(variant)
+                .PropertyEquals(InputElement.IsPointerOverProperty, true)
+        )
         {
             Setters = { new Setter(TemplatedControl.OpacityProperty, 0.92) },
         };
@@ -127,8 +164,12 @@ public sealed class App : Application
         if (!includePressed)
             yield break;
 
-        yield return new Style(x => x.OfType<Button>().Class("slab").Class(variant)
-                .PropertyEquals(Button.IsPressedProperty, true))
+        yield return new Style(x =>
+            x.OfType<Button>()
+                .Class("slab")
+                .Class(variant)
+                .PropertyEquals(Button.IsPressedProperty, true)
+        )
         {
             Setters = { new Setter(TemplatedControl.OpacityProperty, 0.82) },
         };
@@ -136,17 +177,23 @@ public sealed class App : Application
 
     /// <summary>Selector for the ContentPresenter that actually paints a slab button.</summary>
     private static Selector Presenter(string variant, Selector? x) =>
-        x!.OfType<Button>().Class("slab").Class(variant)
-            .Template().OfType<ContentPresenter>().Name("PART_ContentPresenter");
+        x!
+            .OfType<Button>()
+            .Class("slab")
+            .Class(variant)
+            .Template()
+            .OfType<ContentPresenter>()
+            .Name("PART_ContentPresenter");
 
     public override void OnFrameworkInitializationCompleted()
     {
-        bool autoProbe = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT"));
+        bool autoProbe = string.IsNullOrEmpty(
+            Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT")
+        );
 
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-        {
-            ContentRootPath = AppContext.BaseDirectory,
-        });
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(
+            new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory }
+        );
 
         builder.Services.AddSingleton(_ => new OmarchyThemeService());
         builder.Services.AddSingleton(_ => new LocalizationService());
@@ -154,8 +201,7 @@ public sealed class App : Application
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
         builder.Services.AddSingleton<ObamifyEffect>();
         builder.Services.AddSingleton<SpinThatShitEffect>();
-        builder.Services.AddSingleton<EffectPipeline>(sp => new EffectPipeline(
-        [
+        builder.Services.AddSingleton<EffectPipeline>(sp => new EffectPipeline([
             sp.GetRequiredService<ObamifyEffect>(),
             sp.GetRequiredService<SpinThatShitEffect>(),
         ]));
@@ -174,7 +220,8 @@ public sealed class App : Application
                 else
                     Dispatcher.UIThread.Post(action);
             },
-            autoProbe: autoProbe));
+            autoProbe: autoProbe
+        ));
 
         _host = builder.Build();
         _host.Start();
@@ -209,13 +256,18 @@ public sealed class App : Application
     private static async Task CaptureLookScreenshotAsync(
         MainWindow window,
         string shotPath,
-        IClassicDesktopStyleApplicationLifetime desktop)
+        IClassicDesktopStyleApplicationLifetime desktop
+    )
     {
         string? rawSize = Environment.GetEnvironmentVariable("OMARCHY_LOOK_SIZE");
         if (!string.IsNullOrWhiteSpace(rawSize))
         {
             string[] parts = rawSize.Split('x');
-            if (parts.Length == 2 && int.TryParse(parts[0], out int w) && int.TryParse(parts[1], out int h))
+            if (
+                parts.Length == 2
+                && int.TryParse(parts[0], out int w)
+                && int.TryParse(parts[1], out int h)
+            )
             {
                 window.Width = w;
                 window.Height = h;
@@ -231,7 +283,10 @@ public sealed class App : Application
             await Task.Delay(250);
         }
 
-        int delayMs = int.TryParse(Environment.GetEnvironmentVariable("OMARCHY_LOOK_DELAY_MS"), out int parsedDelay)
+        int delayMs = int.TryParse(
+            Environment.GetEnvironmentVariable("OMARCHY_LOOK_DELAY_MS"),
+            out int parsedDelay
+        )
             ? parsedDelay
             : 500;
         await Task.Delay(delayMs);

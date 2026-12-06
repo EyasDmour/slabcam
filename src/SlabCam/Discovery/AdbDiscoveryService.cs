@@ -44,7 +44,13 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(scrcpyBin))
             return "5.0.1";
 
-        string output = await RunCommandCaptureAsync(scrcpyBin, ["--version"], TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+        string output = await RunCommandCaptureAsync(
+                scrcpyBin,
+                ["--version"],
+                TimeSpan.FromSeconds(6),
+                ct
+            )
+            .ConfigureAwait(false);
         Match m = VersionRegex().Match(output);
         return m.Success ? m.Groups[1].Value : "5.0.1";
     }
@@ -56,16 +62,27 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             throw new FileNotFoundException("Missing required tool: adb");
 
         long t0 = Stopwatch.GetTimestamp();
-        string output = await RunCommandCaptureAsync(adbBin, ["devices", "-l"], TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        string output = await RunCommandCaptureAsync(
+                adbBin,
+                ["devices", "-l"],
+                TimeSpan.FromSeconds(15),
+                ct
+            )
+            .ConfigureAwait(false);
         IReadOnlyList<DeviceInfo> devices = ParseDevicesOutput(output);
-        string summary = string.Create(CultureInfo.InvariantCulture,
-            $"adb devices -l found {devices.Count} device(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms");
+        string summary = string.Create(
+            CultureInfo.InvariantCulture,
+            $"adb devices -l found {devices.Count} device(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"
+        );
         AppLog.Info("AdbDiscovery", summary);
         DiagLog.Info("AdbDiscovery", summary);
         return devices;
     }
 
-    public async Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(
+        string serial,
+        CancellationToken ct = default
+    )
     {
         if (string.IsNullOrWhiteSpace(serial))
             return [];
@@ -76,35 +93,46 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
 
         long t0 = Stopwatch.GetTimestamp();
         string output = await RunCommandCaptureAsync(
-            scrcpyBin,
-            [$"--serial={serial}", "--list-camera-sizes"],
-            TimeSpan.FromSeconds(10),
-            ct).ConfigureAwait(false);
+                scrcpyBin,
+                [$"--serial={serial}", "--list-camera-sizes"],
+                TimeSpan.FromSeconds(10),
+                ct
+            )
+            .ConfigureAwait(false);
 
         IReadOnlyList<CameraInfo> cameras = ParseCamerasOutput(output);
         if (cameras.Count == 0)
         {
             string fallbackOut = await RunCommandCaptureAsync(
-                scrcpyBin,
-                [$"--serial={serial}", "--list-cameras"],
-                TimeSpan.FromSeconds(10),
-                ct).ConfigureAwait(false);
+                    scrcpyBin,
+                    [$"--serial={serial}", "--list-cameras"],
+                    TimeSpan.FromSeconds(10),
+                    ct
+                )
+                .ConfigureAwait(false);
             cameras = ParseCamerasOutput(fallbackOut);
         }
 
         int totalSizes = cameras.Sum(c => c.SupportedSizes?.Count ?? 0);
         int totalHs = cameras.Sum(c => c.HighSpeedModes?.Count ?? 0);
-        string summary = string.Create(CultureInfo.InvariantCulture,
-            $"scrcpy --list-camera-sizes ({serial}) found {cameras.Count} camera(s), {totalSizes} size(s), {totalHs} high-speed mode(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms");
+        string summary = string.Create(
+            CultureInfo.InvariantCulture,
+            $"scrcpy --list-camera-sizes ({serial}) found {cameras.Count} camera(s), {totalSizes} size(s), {totalHs} high-speed mode(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"
+        );
         AppLog.Info("AdbDiscovery", summary);
         DiagLog.Info("AdbDiscovery", summary);
         return cameras;
     }
 
-    public static IReadOnlyList<DeviceInfo> ParseDevicesOutput(string output, Func<string, string>? localizeTransport = null)
+    public static IReadOnlyList<DeviceInfo> ParseDevicesOutput(
+        string output,
+        Func<string, string>? localizeTransport = null
+    )
     {
         List<DeviceInfo> result = [];
-        foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (
+            string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+        )
         {
             string line = rawLine.Trim();
             if (line.Length == 0 || line.StartsWith("List of devices", StringComparison.Ordinal))
@@ -118,12 +146,15 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             string state = cols[1];
             Match mm = ModelRegex().Match(line);
             string model = (mm.Success ? mm.Groups[1].Value : serial).Replace('_', ' ');
-            bool wireless = serial.Contains("._adb-tls-connect.", StringComparison.Ordinal) || serial.Contains(':');
+            bool wireless =
+                serial.Contains("._adb-tls-connect.", StringComparison.Ordinal)
+                || serial.Contains(':');
             string rawTransport = wireless ? "Wi-Fi" : "USB";
-            string transport = localizeTransport is not null ? localizeTransport(rawTransport) : rawTransport;
-            string label = state == "device"
-                ? $"{model} ({transport})"
-                : $"{model} ({transport} - {state})";
+            string transport = localizeTransport is not null
+                ? localizeTransport(rawTransport)
+                : rawTransport;
+            string label =
+                state == "device" ? $"{model} ({transport})" : $"{model} ({transport} - {state})";
 
             result.Add(new DeviceInfo(serial, state, model, wireless, label));
         }
@@ -131,7 +162,10 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         return result;
     }
 
-    public static IReadOnlyList<CameraInfo> ParseCamerasOutput(string output, Func<string, string>? localizeFacing = null)
+    public static IReadOnlyList<CameraInfo> ParseCamerasOutput(
+        string output,
+        Func<string, string>? localizeFacing = null
+    )
     {
         List<CameraInfo> result = [];
 
@@ -171,7 +205,19 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
                 ? curSupportedFps.Distinct().Order().ToArray()
                 : null;
 
-            result.Add(new CameraInfo(curId, curFacing, curMaxRes, curZMin, curZMax, curLabel, sizes, hsModes, fps));
+            result.Add(
+                new CameraInfo(
+                    curId,
+                    curFacing,
+                    curMaxRes,
+                    curZMin,
+                    curZMax,
+                    curLabel,
+                    sizes,
+                    hsModes,
+                    fps
+                )
+            );
             curId = null;
             curSupportedFps = null;
             curSizes = null;
@@ -194,9 +240,19 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
                 curZMin = 1.0;
                 curZMax = 10.0;
                 Match zm = ZoomRangeRegex().Match(rest);
-                if (zm.Success &&
-                    double.TryParse(zm.Groups[1].Value, CultureInfo.InvariantCulture, out double parsedMin) &&
-                    double.TryParse(zm.Groups[2].Value, CultureInfo.InvariantCulture, out double parsedMax))
+                if (
+                    zm.Success
+                    && double.TryParse(
+                        zm.Groups[1].Value,
+                        CultureInfo.InvariantCulture,
+                        out double parsedMin
+                    )
+                    && double.TryParse(
+                        zm.Groups[2].Value,
+                        CultureInfo.InvariantCulture,
+                        out double parsedMax
+                    )
+                )
                 {
                     curZMin = parsedMin;
                     curZMax = parsedMax;
@@ -206,13 +262,15 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
                 if (fm.Success)
                     curSupportedFps = ParseIntList(fm.Groups[1].Value);
 
-                string facingText = localizeFacing is not null ? localizeFacing(curFacing) : curFacing switch
-                {
-                    "back" => "Back",
-                    "front" => "Front",
-                    "external" => "External",
-                    _ => curFacing,
-                };
+                string facingText = localizeFacing is not null
+                    ? localizeFacing(curFacing)
+                    : curFacing switch
+                    {
+                        "back" => "Back",
+                        "front" => "Front",
+                        "external" => "External",
+                        _ => curFacing,
+                    };
 
                 curLabel = $"#{curId} · {facingText} ({curMaxRes})";
                 inHighSpeedSection = false;
@@ -229,9 +287,11 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             }
 
             Match sm = SizeEntryRegex().Match(line);
-            if (sm.Success &&
-                int.TryParse(sm.Groups[1].Value, CultureInfo.InvariantCulture, out int w) &&
-                int.TryParse(sm.Groups[2].Value, CultureInfo.InvariantCulture, out int h))
+            if (
+                sm.Success
+                && int.TryParse(sm.Groups[1].Value, CultureInfo.InvariantCulture, out int w)
+                && int.TryParse(sm.Groups[2].Value, CultureInfo.InvariantCulture, out int h)
+            )
             {
                 var dims = new FrameDimensions(w, h);
                 if (!dims.IsValid)
@@ -239,7 +299,9 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
 
                 if (inHighSpeedSection || sm.Groups[3].Success)
                 {
-                    List<int> modeFps = sm.Groups[3].Success ? ParseIntList(sm.Groups[3].Value) : [];
+                    List<int> modeFps = sm.Groups[3].Success
+                        ? ParseIntList(sm.Groups[3].Value)
+                        : [];
                     curHsModes ??= new Dictionary<FrameDimensions, HashSet<int>>();
                     if (!curHsModes.TryGetValue(dims, out HashSet<int>? set))
                     {
@@ -266,7 +328,15 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         List<int> list = [];
         foreach (string part in csv.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (int.TryParse(part.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int val) && val > 0)
+            if (
+                int.TryParse(
+                    part.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int val
+                )
+                && val > 0
+            )
                 list.Add(val);
         }
         return list;
@@ -276,7 +346,8 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         string exePath,
         string[] args,
         TimeSpan timeout,
-        CancellationToken ct)
+        CancellationToken ct
+    )
     {
         ProcessStartInfo psi = ToolPaths.CreateStartInfo(exePath, args);
         using var proc = new Process { StartInfo = psi };
@@ -300,8 +371,10 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             TryKill(proc);
             if (!ct.IsCancellationRequested)
             {
-                string warning = string.Create(CultureInfo.InvariantCulture,
-                    $"Command timed out after {timeout.TotalSeconds:F1}s: {Path.GetFileName(exePath)} {string.Join(' ', args)}");
+                string warning = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Command timed out after {timeout.TotalSeconds:F1}s: {Path.GetFileName(exePath)} {string.Join(' ', args)}"
+                );
                 AppLog.Warn("AdbDiscovery", warning);
                 DiagLog.Warn("AdbDiscovery", warning);
             }
@@ -310,7 +383,8 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         catch (Exception ex)
         {
             TryKill(proc);
-            string warning = $"Command failed ({Path.GetFileName(exePath)} {string.Join(' ', args)}): {ex.Message}";
+            string warning =
+                $"Command failed ({Path.GetFileName(exePath)} {string.Join(' ', args)}): {ex.Message}";
             AppLog.Warn("AdbDiscovery", warning);
             DiagLog.Warn("AdbDiscovery", warning);
             return string.Empty;

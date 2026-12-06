@@ -12,15 +12,21 @@ internal static class Program
     {
         DiagLog.Initialize("app");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            DiagLog.Error("AppDomain", $"UnhandledException isTerminating={e.IsTerminating}", e.ExceptionObject as Exception);
+            DiagLog.Error(
+                "AppDomain",
+                $"UnhandledException isTerminating={e.IsTerminating}",
+                e.ExceptionObject as Exception
+            );
         TaskScheduler.UnobservedTaskException += (_, e) =>
             DiagLog.Error("TaskScheduler", "UnobservedTaskException", e.Exception);
 
         DiagLog.Info("Program", $"Main args=[{string.Join(", ", args)}]");
-        AppLog.Info("Program",
-            $"Startup pid={Environment.ProcessId} args=[{string.Join(' ', args)}] " +
-            $"wayland={Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") ?? "<none>"} " +
-            $"session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "<none>"}");
+        AppLog.Info(
+            "Program",
+            $"Startup pid={Environment.ProcessId} args=[{string.Join(' ', args)}] "
+                + $"wayland={Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") ?? "<none>"} "
+                + $"session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "<none>"}"
+        );
         AppLog.Info("Program", $"LogFile={AppLog.LogFilePath}");
         if (args.Length > 0)
         {
@@ -48,11 +54,18 @@ internal static class Program
                 case "--unregister-vcam":
                     if (WindowsVirtualCamInstaller.UnregisterAndRemove(out string? unregErr))
                         return 0;
-                    Console.Error.WriteLine(unregErr ?? "Failed to unregister SlabCam Virtual Camera.");
+                    Console.Error.WriteLine(
+                        unregErr ?? "Failed to unregister SlabCam Virtual Camera."
+                    );
                     return 1;
 
                 case "--collect-logs":
-                    if (WindowsDiagnosticsCollector.Collect(out string zipPath, out string? collectErr))
+                    if (
+                        WindowsDiagnosticsCollector.Collect(
+                            out string zipPath,
+                            out string? collectErr
+                        )
+                    )
                     {
                         Console.WriteLine($"Saved SlabCam diagnostics to: {zipPath}");
                         return 0;
@@ -68,7 +81,8 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+        AppBuilder
+            .Configure<App>()
             .UsePlatformDetect()
             .UseWaylandWithFallback()
             .WithInterFont()

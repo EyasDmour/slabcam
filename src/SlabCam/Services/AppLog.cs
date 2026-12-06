@@ -32,7 +32,10 @@ public static class AppLog
         if (Disabled)
             return;
 
-        string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.ffff", CultureInfo.InvariantCulture);
+        string timestamp = DateTime.Now.ToString(
+            "yyyy-MM-dd HH:mm:ss.ffff",
+            CultureInfo.InvariantCulture
+        );
         int tid = Environment.CurrentManagedThreadId;
         int pid = Environment.ProcessId;
         string line = $"{timestamp} [{level}] [PID:{pid} TID:{tid}] [{tag}] {message}";
@@ -65,8 +68,16 @@ public static class AppLog
 
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             string path = Path.Combine(logDir, $"app-{Environment.ProcessId}-{stamp}.log");
-            var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-            _writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+            var stream = new FileStream(
+                path,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.ReadWrite
+            );
+            _writer = new StreamWriter(
+                stream,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+            )
             {
                 AutoFlush = true,
             };
@@ -91,7 +102,9 @@ public static class AppLog
             return Path.Combine(home, ".local", "state", "slabcam", "logs");
         }
 
-        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string localAppData = Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData
+        );
         return Path.Combine(localAppData, "SlabCam", "logs");
     }
 
@@ -115,7 +128,13 @@ public static class AppLog
 
     private static bool IsLoggingDisabled()
     {
-        if (string.Equals(Environment.GetEnvironmentVariable("SLABCAM_DISABLE_LOG"), "1", StringComparison.Ordinal))
+        if (
+            string.Equals(
+                Environment.GetEnvironmentVariable("SLABCAM_DISABLE_LOG"),
+                "1",
+                StringComparison.Ordinal
+            )
+        )
             return true;
 
         string domainName = AppDomain.CurrentDomain.FriendlyName;

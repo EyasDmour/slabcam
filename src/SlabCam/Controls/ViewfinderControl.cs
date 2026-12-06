@@ -15,14 +15,14 @@ namespace SlabCam.Controls;
 public sealed class ViewfinderControl : Control
 {
     public static readonly DirectProperty<ViewfinderControl, Rect> ContentRectProperty =
-        AvaloniaProperty.RegisterDirect<ViewfinderControl, Rect>(
-            nameof(ContentRect),
-            static c => c.ContentRect);
+        AvaloniaProperty.RegisterDirect<ViewfinderControl, Rect>(nameof(ContentRect), static c =>
+            c.ContentRect
+        );
 
     public static readonly DirectProperty<ViewfinderControl, bool> HasFrameProperty =
-        AvaloniaProperty.RegisterDirect<ViewfinderControl, bool>(
-            nameof(HasFrame),
-            static c => c.HasFrame);
+        AvaloniaProperty.RegisterDirect<ViewfinderControl, bool>(nameof(HasFrame), static c =>
+            c.HasFrame
+        );
 
     private readonly object _producerLock = new();
     private readonly object _swapLock = new();
@@ -116,7 +116,11 @@ public sealed class ViewfinderControl : Control
         if (dst != ContentRect)
             ContentRect = dst;
 
-        context.DrawImage(_bitmap, new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height), dst);
+        context.DrawImage(
+            _bitmap,
+            new Rect(0, 0, _bitmap.PixelSize.Width, _bitmap.PixelSize.Height),
+            dst
+        );
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -142,14 +146,19 @@ public sealed class ViewfinderControl : Control
             (_readBuf, _mailboxBuf) = (_mailboxBuf, _readBuf);
         }
 
-        if (_bitmap is null || _bitmap.PixelSize.Width != dims.Width || _bitmap.PixelSize.Height != dims.Height)
+        if (
+            _bitmap is null
+            || _bitmap.PixelSize.Width != dims.Width
+            || _bitmap.PixelSize.Height != dims.Height
+        )
         {
             _bitmap?.Dispose();
             _bitmap = new WriteableBitmap(
                 new PixelSize(dims.Width, dims.Height),
                 new Vector(96, 96),
                 PixelFormat.Bgra8888,
-                AlphaFormat.Opaque);
+                AlphaFormat.Opaque
+            );
         }
 
         int rowBytes = dims.Width * 4;
@@ -169,7 +178,12 @@ public sealed class ViewfinderControl : Control
                 else
                 {
                     for (int y = 0; y < dims.Height; y++)
-                        Buffer.MemoryCopy(srcPtr + y * rowBytes, dstPtr + y * fb.RowBytes, fb.RowBytes, rowBytes);
+                        Buffer.MemoryCopy(
+                            srcPtr + y * rowBytes,
+                            dstPtr + y * fb.RowBytes,
+                            fb.RowBytes,
+                            rowBytes
+                        );
                 }
             }
         }
@@ -181,7 +195,12 @@ public sealed class ViewfinderControl : Control
 
     private static Rect ComputeContentRect(Size bounds, PixelSize frameSize)
     {
-        if (bounds.Width <= 0 || bounds.Height <= 0 || frameSize.Width <= 0 || frameSize.Height <= 0)
+        if (
+            bounds.Width <= 0
+            || bounds.Height <= 0
+            || frameSize.Width <= 0
+            || frameSize.Height <= 0
+        )
             return default;
 
         double scale = Math.Min(bounds.Width / frameSize.Width, bounds.Height / frameSize.Height);

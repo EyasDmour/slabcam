@@ -7,7 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
-    <UseAppHost Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and Exists('/etc/arch-release') and !Exists('/usr/share/dotnet/packs/Microsoft.NETCore.App.Host.arch-x64/10.0.14')">false</UseAppHost>
+    <UseAppHost
+      Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and Exists('/etc/arch-release') and !Exists('/usr/share/dotnet/packs/Microsoft.NETCore.App.Host.arch-x64/10.0.14')"
+      >false</UseAppHost>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
 </Project>

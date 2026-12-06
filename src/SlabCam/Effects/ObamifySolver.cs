@@ -48,7 +48,8 @@ public static class ObamifySolver
         byte tg,
         byte tb,
         int colorWeight,
-        long proximityImportance)
+        long proximityImportance
+    )
     {
         long dx = srcX - dstX;
         long dy = srcY - dstY;
@@ -71,7 +72,8 @@ public static class ObamifySolver
         FrameDimensions dims,
         int gridSize,
         out byte[] sourceRgb,
-        out byte[] sourceYuv)
+        out byte[] sourceYuv
+    )
     {
         int w = dims.Width;
         int h = dims.Height;
@@ -151,12 +153,16 @@ public static class ObamifySolver
         ReadOnlySpan<byte> sourceRgb,
         ObamifyTarget target,
         ObamifyOptions options,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         int n = target.Size;
         int cellCount = n * n;
         if (sourceRgb.Length < cellCount * 3)
-            throw new ArgumentException($"Expected at least {cellCount * 3} RGB bytes.", nameof(sourceRgb));
+            throw new ArgumentException(
+                $"Expected at least {cellCount * 3} RGB bytes.",
+                nameof(sourceRgb)
+            );
 
         byte[] targetRgb = target.Rgb;
         int[] weights = target.Weights;
@@ -177,7 +183,13 @@ public static class ObamifySolver
             byte tb = targetRgb[rgbIdx + 2];
             int w = weights[i];
 
-            targets[i] = new Target8 { Weight = w, R = tr, G = tg, B = tb };
+            targets[i] = new Target8
+            {
+                Weight = w,
+                R = tr,
+                G = tg,
+                B = tb,
+            };
             cells[i] = new Cell16
             {
                 H = Heuristic(x, y, x, y, sr, sg, sb, tr, tg, tb, w, prox),
@@ -198,9 +210,8 @@ public static class ObamifySolver
         int mask = n - 1;
 
         // Exact spatial cutoff above which proximity cost outweighs maximum possible RGB weight gain.
-        int maxDist = prox <= 0
-            ? n
-            : Math.Clamp((int)Math.Ceiling(Math.Sqrt(7053.0 / prox) * 1.7), 16, n);
+        int maxDist =
+            prox <= 0 ? n : Math.Clamp((int)Math.Ceiling(Math.Sqrt(7053.0 / prox) * 1.7), 16, n);
 
         fixed (Cell16* pCells = cells)
         fixed (Target8* pTargets = targets)
@@ -252,7 +263,10 @@ public static class ObamifySolver
                                 if (tw <= 1 && th <= 1)
                                     return localSwaps;
 
-                                ulong trng = baseSeed ^ ((ulong)(g * 4 + ph + 1) << 32) ^ ((ulong)(tIdx + 1) * 0xBF58476D1CE4E5B9UL);
+                                ulong trng =
+                                    baseSeed
+                                    ^ ((ulong)(g * 4 + ph + 1) << 32)
+                                    ^ ((ulong)(tIdx + 1) * 0xBF58476D1CE4E5B9UL);
                                 for (int s = 0; s < swapsPerTilePhase; s++)
                                 {
                                     ulong r = WyRand(ref trng);
@@ -260,12 +274,16 @@ public static class ObamifySolver
                                     int ay = y0 + (int)((((r >> 16) & 0xFFFFUL) * (ulong)th) >> 16);
 
                                     int bx = ax + (int)((((r >> 32) & 0xFFFFUL) * span) >> 16) - md;
-                                    if (bx < x0) bx = x0;
-                                    else if (bx >= x1) bx = x1 - 1;
+                                    if (bx < x0)
+                                        bx = x0;
+                                    else if (bx >= x1)
+                                        bx = x1 - 1;
 
                                     int by = ay + (int)((((r >> 48) & 0xFFFFUL) * span) >> 16) - md;
-                                    if (by < y0) by = y0;
-                                    else if (by >= y1) by = y1 - 1;
+                                    if (by < y0)
+                                        by = y0;
+                                    else if (by >= y1)
+                                        by = y1 - 1;
 
                                     int apos = (ay << shift) | ax;
                                     int bpos = (by << shift) | bx;
@@ -277,8 +295,34 @@ public static class ObamifySolver
                                     Target8 ta = targetsPtr[apos];
                                     Target8 tb = targetsPtr[bpos];
 
-                                    long aOnB = Heuristic(ca.SrcX, ca.SrcY, bx, by, ca.R, ca.G, ca.B, tb.R, tb.G, tb.B, tb.Weight, prox);
-                                    long bOnA = Heuristic(cb.SrcX, cb.SrcY, ax, ay, cb.R, cb.G, cb.B, ta.R, ta.G, ta.B, ta.Weight, prox);
+                                    long aOnB = Heuristic(
+                                        ca.SrcX,
+                                        ca.SrcY,
+                                        bx,
+                                        by,
+                                        ca.R,
+                                        ca.G,
+                                        ca.B,
+                                        tb.R,
+                                        tb.G,
+                                        tb.B,
+                                        tb.Weight,
+                                        prox
+                                    );
+                                    long bOnA = Heuristic(
+                                        cb.SrcX,
+                                        cb.SrcY,
+                                        ax,
+                                        ay,
+                                        cb.R,
+                                        cb.G,
+                                        cb.B,
+                                        ta.R,
+                                        ta.G,
+                                        ta.B,
+                                        ta.Weight,
+                                        prox
+                                    );
 
                                     if ((ca.H - bOnA) + (cb.H - aOnB) > 0)
                                     {
@@ -292,7 +336,8 @@ public static class ObamifySolver
 
                                 return localSwaps;
                             },
-                            localSwaps => Interlocked.Add(ref swapsMade, localSwaps));
+                            localSwaps => Interlocked.Add(ref swapsMade, localSwaps)
+                        );
                     }
                 }
                 else
@@ -307,12 +352,16 @@ public static class ObamifySolver
 
                         ulong r2 = WyRand(ref seqRng);
                         int bx = ax + (int)(((r2 & 0xFFFFFFFFUL) * span) >> 32) - maxDist;
-                        if (bx < 0) bx = 0;
-                        else if (bx > nMinusOne) bx = nMinusOne;
+                        if (bx < 0)
+                            bx = 0;
+                        else if (bx > nMinusOne)
+                            bx = nMinusOne;
 
                         int by = ay + (int)(((r2 >> 32) * span) >> 32) - maxDist;
-                        if (by < 0) by = 0;
-                        else if (by > nMinusOne) by = nMinusOne;
+                        if (by < 0)
+                            by = 0;
+                        else if (by > nMinusOne)
+                            by = nMinusOne;
 
                         int bpos = canParallelizePow2 ? ((by << shift) | bx) : (by * n + bx);
                         if (apos == bpos)
@@ -323,8 +372,34 @@ public static class ObamifySolver
                         Target8 ta = targetsPtr[apos];
                         Target8 tb = targetsPtr[bpos];
 
-                        long aOnB = Heuristic(ca.SrcX, ca.SrcY, bx, by, ca.R, ca.G, ca.B, tb.R, tb.G, tb.B, tb.Weight, prox);
-                        long bOnA = Heuristic(cb.SrcX, cb.SrcY, ax, ay, cb.R, cb.G, cb.B, ta.R, ta.G, ta.B, ta.Weight, prox);
+                        long aOnB = Heuristic(
+                            ca.SrcX,
+                            ca.SrcY,
+                            bx,
+                            by,
+                            ca.R,
+                            ca.G,
+                            ca.B,
+                            tb.R,
+                            tb.G,
+                            tb.B,
+                            tb.Weight,
+                            prox
+                        );
+                        long bOnA = Heuristic(
+                            cb.SrcX,
+                            cb.SrcY,
+                            ax,
+                            ay,
+                            cb.R,
+                            cb.G,
+                            cb.B,
+                            ta.R,
+                            ta.G,
+                            ta.B,
+                            ta.Weight,
+                            prox
+                        );
 
                         if ((ca.H - bOnA) + (cb.H - aOnB) > 0)
                         {

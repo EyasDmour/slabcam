@@ -33,7 +33,8 @@ public sealed record ObamifyOptions
     public long ProximityForStrength(double strength)
     {
         double s = double.IsFinite(strength) ? Math.Clamp(strength, 0.0, 1.0) : 1.0;
-        double scaled = ProximityImportance * Math.Pow(Math.Max(1.0, SubtleProximityMultiplier), 1.0 - s);
+        double scaled =
+            ProximityImportance * Math.Pow(Math.Max(1.0, SubtleProximityMultiplier), 1.0 - s);
         return Math.Max(0L, (long)Math.Round(scaled));
     }
 

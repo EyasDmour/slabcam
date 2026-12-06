@@ -41,26 +41,52 @@ public sealed class FrameProcessorTests
         for (int y = 0; y < 4; y++)
         {
             for (int x = 0; x < 4; x++)
-                src[y * 4 + x] = y < 2 ? (x < 2 ? (byte)10 : (byte)20) : (x < 2 ? (byte)30 : (byte)40);
+                src[y * 4 + x] =
+                    y < 2 ? (x < 2 ? (byte)10 : (byte)20) : (x < 2 ? (byte)30 : (byte)40);
         }
 
         var processor = new FrameProcessor();
         byte[] dst = new byte[dims.Yuv420Length];
 
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(CropRect.FullFrame, Mirror: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(CropRect.FullFrame, Mirror: true)
+        );
         Assert.Equal(20, dst[0]);
         Assert.Equal(10, dst[3]);
 
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(CropRect.FullFrame, Flip180: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(CropRect.FullFrame, Flip180: true)
+        );
         Assert.Equal(40, dst[0]);
         Assert.Equal(10, dst[3 * 4 + 3]);
 
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(new CropRect(0, 0, 0.5, 0.5), Mirror: true, Flip180: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(new CropRect(0, 0, 0.5, 0.5), Mirror: true, Flip180: true)
+        );
         Assert.Equal(30, dst[0]);
         Assert.Equal(30, dst[3 * 4 + 3]);
 
         byte[] bgra = new byte[4 * 4 * 4];
-        FrameDimensions previewDims = processor.Yuv420ToBgra32(src, dims, bgra, mirror: false, flip180: false, maxDim: 960);
+        FrameDimensions previewDims = processor.Yuv420ToBgra32(
+            src,
+            dims,
+            bgra,
+            mirror: false,
+            flip180: false,
+            maxDim: 960
+        );
         Assert.Equal(dims, previewDims);
         Assert.Equal(0xFF, bgra[3]); // Alpha byte is opaque.
     }
@@ -84,7 +110,9 @@ public sealed class FrameProcessorTests
             for (int x = 0; x < cw; x++)
             {
                 src[dims.YPlaneLength + y * cw + x] = (byte)((32 + x * 5 + y * 3) & 0xFF);
-                src[dims.YPlaneLength + dims.ChromaPlaneLength + y * cw + x] = (byte)((180 - x * 3 + y * 7) & 0xFF);
+                src[dims.YPlaneLength + dims.ChromaPlaneLength + y * cw + x] = (byte)(
+                    (180 - x * 3 + y * 7) & 0xFF
+                );
             }
         }
 
@@ -101,7 +129,14 @@ public sealed class FrameProcessorTests
 
         foreach ((bool mirror, bool flip180) in cases)
         {
-            FrameDimensions outDims = processor.Yuv420ToBgra32(src, dims, bgra, mirror, flip180, maxDim: 960);
+            FrameDimensions outDims = processor.Yuv420ToBgra32(
+                src,
+                dims,
+                bgra,
+                mirror,
+                flip180,
+                maxDim: 960
+            );
             Assert.Equal(dims, outDims);
 
             bool flipX = mirror ^ flip180;
@@ -120,7 +155,8 @@ public sealed class FrameProcessorTests
                     int e = src[dims.YPlaneLength + dims.ChromaPlaneLength + cy * cw + cx] - 128;
                     int cScaled = 298 * c;
                     byte expectedR = (byte)Math.Clamp((cScaled + 409 * e + 128) >> 8, 0, 255);
-                    byte expectedG = (byte)Math.Clamp((cScaled - 100 * d - 208 * e + 128) >> 8, 0, 255);
+                    byte expectedG = (byte)
+                        Math.Clamp((cScaled - 100 * d - 208 * e + 128) >> 8, 0, 255);
                     byte expectedB = (byte)Math.Clamp((cScaled + 516 * d + 128) >> 8, 0, 255);
 
                     int idx = (dy * dims.Width + dx) * 4;
@@ -149,23 +185,47 @@ public sealed class FrameProcessorTests
         Assert.Equal(src, dst);
 
         // Mirror only (FlipX = true, FlipY = false)
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(CropRect.FullFrame, Mirror: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(CropRect.FullFrame, Mirror: true)
+        );
         Assert.Equal(src[dims.Width - 1], dst[0]);
         Assert.Equal(src[0], dst[dims.Width - 1]);
         Assert.Equal(src[dims.YPlaneLength + dims.ChromaWidth - 1], dst[dims.YPlaneLength]);
 
         // Flip180 only (FlipX = true, FlipY = true)
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(CropRect.FullFrame, Flip180: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(CropRect.FullFrame, Flip180: true)
+        );
         Assert.Equal(src[dims.YPlaneLength - 1], dst[0]);
         Assert.Equal(src[0], dst[dims.YPlaneLength - 1]);
 
         // Mirror + Flip180 (FlipX = false, FlipY = true)
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(CropRect.FullFrame, Mirror: true, Flip180: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(CropRect.FullFrame, Mirror: true, Flip180: true)
+        );
         Assert.Equal(src[(dims.Height - 1) * dims.Width], dst[0]);
         Assert.Equal(src[0], dst[(dims.Height - 1) * dims.Width]);
 
         // Crop + Mirror (mapped parallel path + cache invalidation)
-        processor.TransformYuv420(src, dims, dst, dims, new FrameTransform(new CropRect(0.25, 0.25, 0.5, 0.5), Mirror: true));
+        processor.TransformYuv420(
+            src,
+            dims,
+            dst,
+            dims,
+            new FrameTransform(new CropRect(0.25, 0.25, 0.5, 0.5), Mirror: true)
+        );
         int sampleSx = (int)Math.Floor((1.0 - (0.25 + 0.5 * (0.5 / dims.Width))) * dims.Width);
         int sampleSy = (int)Math.Floor((0.25 + 0.5 * (0.5 / dims.Height)) * dims.Height);
         Assert.Equal(src[sampleSy * dims.Width + sampleSx], dst[0]);

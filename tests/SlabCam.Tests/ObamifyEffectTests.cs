@@ -11,6 +11,7 @@ public sealed class ObamifyEffectTests
         private long _ticks;
 
         public override long TimestampFrequency => 10_000_000;
+
         public override long GetTimestamp() => _ticks;
 
         public void Advance(TimeSpan delta) =>
@@ -64,11 +65,19 @@ public sealed class ObamifyEffectTests
             int y = i / n;
             int c = i * 3;
             initialCost += ObamifySolver.Heuristic(
-                x, y, x, y,
-                sourceRgb[c], sourceRgb[c + 1], sourceRgb[c + 2],
-                target.Rgb[c], target.Rgb[c + 1], target.Rgb[c + 2],
+                x,
+                y,
+                x,
+                y,
+                sourceRgb[c],
+                sourceRgb[c + 1],
+                sourceRgb[c + 2],
+                target.Rgb[c],
+                target.Rgb[c + 1],
+                target.Rgb[c + 2],
                 target.Weights[i],
-                opts.ProximityImportance);
+                opts.ProximityImportance
+            );
         }
 
         int[] assignments = ObamifySolver.SolveGenetic(sourceRgb, target, opts);
@@ -90,26 +99,47 @@ public sealed class ObamifyEffectTests
             int sc = srcIdx * 3;
             int dc = dstIdx * 3;
             solvedCost += ObamifySolver.Heuristic(
-                sx, sy, dx, dy,
-                sourceRgb[sc], sourceRgb[sc + 1], sourceRgb[sc + 2],
-                target.Rgb[dc], target.Rgb[dc + 1], target.Rgb[dc + 2],
+                sx,
+                sy,
+                dx,
+                dy,
+                sourceRgb[sc],
+                sourceRgb[sc + 1],
+                sourceRgb[sc + 2],
+                target.Rgb[dc],
+                target.Rgb[dc + 1],
+                target.Rgb[dc + 2],
                 target.Weights[dstIdx],
-                opts.ProximityImportance);
+                opts.ProximityImportance
+            );
         }
 
-        Assert.True(solvedCost < initialCost * 0.90, $"Expected solved heuristic {solvedCost} < 90% of initial {initialCost}");
+        Assert.True(
+            solvedCost < initialCost * 0.90,
+            $"Expected solved heuristic {solvedCost} < 90% of initial {initialCost}"
+        );
     }
 
     [Theory]
     [InlineData(640, 360, 48)]
     [InlineData(360, 640, 48)]
     [InlineData(640, 360, 256)]
-    public void MorphSimConvergesWithoutNaNAndRendersValidYuv420(int width, int height, int gridSize)
+    public void MorphSimConvergesWithoutNaNAndRendersValidYuv420(
+        int width,
+        int height,
+        int gridSize
+    )
     {
         var dims = new FrameDimensions(width, height);
         byte[] srcFrame = MakeColorfulYuvFrame(dims);
 
-        ObamifySolver.SampleYuv420Grid(srcFrame, dims, gridSize, out byte[] srcRgb, out byte[] srcYuv);
+        ObamifySolver.SampleYuv420Grid(
+            srcFrame,
+            dims,
+            gridSize,
+            out byte[] srcRgb,
+            out byte[] srcYuv
+        );
         ObamifyTarget target = ObamifyAssets.GetTarget(gridSize);
         ObamifyOptions opts = ObamifyOptions.Default with
         {
@@ -167,7 +197,10 @@ public sealed class ObamifyEffectTests
         }
 
         Assert.True(speedMid > 0.25f, $"Expected active motion mid-morph, got {speedMid}");
-        Assert.True(speedLate < speedMid, $"Expected deceleration toward finish (mid={speedMid}, late={speedLate})");
+        Assert.True(
+            speedLate < speedMid,
+            $"Expected deceleration toward finish (mid={speedMid}, late={speedLate})"
+        );
     }
 
     [Fact]
@@ -226,7 +259,9 @@ public sealed class ObamifyEffectTests
         for (int i = 0; i < 60; i++)
         {
             clock.Advance(TimeSpan.FromMilliseconds(80));
-            Assert.True(effect.TryApply(frame, output, new EffectFrameContext(dims, TimeSpan.Zero)));
+            Assert.True(
+                effect.TryApply(frame, output, new EffectFrameContext(dims, TimeSpan.Zero))
+            );
         }
 
         Assert.Equal(16, output[0]); // Centered 1:1 square surrounded by black pillarboxes.
@@ -241,14 +276,24 @@ public sealed class ObamifyEffectTests
         var clock = new ManualTimeProvider();
         ObamifyOptions obOpts = ObamifyOptions.Default with { GridSize = 32, MaxGenerations = 18 };
         var obamify = new ObamifyEffect(obOpts, clock, runSolverSynchronously: true);
-        var spin = new SpinThatShitEffect(new SpinOptions(TimeSpan.FromMilliseconds(1000)), clock, new Random(7));
+        var spin = new SpinThatShitEffect(
+            new SpinOptions(TimeSpan.FromMilliseconds(1000)),
+            clock,
+            new Random(7)
+        );
         var pipeline = new EffectPipeline([obamify, spin]);
 
         var dims = new FrameDimensions(160, 90);
         byte[] liveFrame = MakeColorfulYuvFrame(dims);
 
         // Inactive initially.
-        _ = pipeline.ProcessFrame(liveFrame, dims, FrameTransform.Identity, TimeSpan.Zero, out bool idleApplied);
+        _ = pipeline.ProcessFrame(
+            liveFrame,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.Zero,
+            out bool idleApplied
+        );
         Assert.False(idleApplied);
         Assert.False(obamify.IsActive);
 
@@ -256,7 +301,13 @@ public sealed class ObamifyEffectTests
         obamify.Trigger();
         Assert.True(obamify.IsActive);
 
-        ReadOnlySpan<byte> firstOut = pipeline.ProcessFrame(liveFrame, dims, FrameTransform.Identity, TimeSpan.Zero, out bool frozenApplied);
+        ReadOnlySpan<byte> firstOut = pipeline.ProcessFrame(
+            liveFrame,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.Zero,
+            out bool frozenApplied
+        );
         Assert.True(frozenApplied);
         Assert.Equal(liveFrame, firstOut.ToArray());
 
@@ -268,7 +319,13 @@ public sealed class ObamifyEffectTests
         for (int i = 0; i < 80; i++)
         {
             clock.Advance(TimeSpan.FromMilliseconds(55));
-            _ = pipeline.ProcessFrame(greenFrame, dims, FrameTransform.Identity, TimeSpan.Zero, out bool morphApplied);
+            _ = pipeline.ProcessFrame(
+                greenFrame,
+                dims,
+                FrameTransform.Identity,
+                TimeSpan.Zero,
+                out bool morphApplied
+            );
             Assert.True(morphApplied);
         }
 
@@ -279,7 +336,13 @@ public sealed class ObamifyEffectTests
         Assert.True(pipeline.HasActiveEffect);
 
         clock.Advance(TimeSpan.FromMilliseconds(450));
-        ReadOnlySpan<byte> chainedOut = pipeline.ProcessFrame(greenFrame, dims, FrameTransform.Identity, TimeSpan.Zero, out bool chainedApplied);
+        ReadOnlySpan<byte> chainedOut = pipeline.ProcessFrame(
+            greenFrame,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.Zero,
+            out bool chainedApplied
+        );
         Assert.True(chainedApplied);
         Assert.Equal(16, chainedOut[0]); // Black border from 3D zoomed-out Spin around Obamified image.
 
@@ -288,7 +351,13 @@ public sealed class ObamifyEffectTests
         Assert.False(obamify.IsActive);
 
         clock.Advance(TimeSpan.FromMilliseconds(700));
-        _ = pipeline.ProcessFrame(greenFrame, dims, FrameTransform.Identity, TimeSpan.Zero, out bool afterApplied);
+        _ = pipeline.ProcessFrame(
+            greenFrame,
+            dims,
+            FrameTransform.Identity,
+            TimeSpan.Zero,
+            out bool afterApplied
+        );
         Assert.False(afterApplied);
         Assert.False(pipeline.HasActiveEffect);
     }
@@ -302,7 +371,9 @@ public sealed class ObamifyEffectTests
         for (int y = 0; y < dims.Height; y++)
         {
             for (int x = 0; x < dims.Width; x++)
-                yuv[y * dims.Width + x] = (byte)(30 + (x * 180 / dims.Width) ^ (y * 37 / dims.Height));
+                yuv[y * dims.Width + x] = (byte)(
+                    30 + (x * 180 / dims.Width) ^ (y * 37 / dims.Height)
+                );
         }
 
         for (int cy = 0; cy < dims.ChromaHeight; cy++)

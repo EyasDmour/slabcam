@@ -70,7 +70,8 @@ public sealed class ObamifyMorphSim
         int gridSize,
         ReadOnlySpan<byte> sourceYuv,
         ReadOnlySpan<int> assignments,
-        ObamifyOptions? options = null)
+        ObamifyOptions? options = null
+    )
     {
         _options = options ?? ObamifyOptions.Default;
         _dims = dims;
@@ -79,9 +80,15 @@ public sealed class ObamifyMorphSim
         _canvasScale = gridSize >= 192 ? 1 : 2;
 
         if (sourceYuv.Length < _cellCount * 3)
-            throw new ArgumentException($"Expected at least {_cellCount * 3} YUV bytes.", nameof(sourceYuv));
+            throw new ArgumentException(
+                $"Expected at least {_cellCount * 3} YUV bytes.",
+                nameof(sourceYuv)
+            );
         if (assignments.Length < _cellCount)
-            throw new ArgumentException($"Expected at least {_cellCount} assignment entries.", nameof(assignments));
+            throw new ArgumentException(
+                $"Expected at least {_cellCount} assignment entries.",
+                nameof(assignments)
+            );
 
         float aspect = (float)dims.Width / dims.Height;
         if (dims.Width >= dims.Height)
@@ -89,14 +96,20 @@ public sealed class ObamifyMorphSim
             _simH = SimSquare;
             _simW = SimSquare * aspect;
             _canvasH = gridSize * _canvasScale;
-            _canvasW = Math.Max(gridSize * _canvasScale, MakeEven((int)MathF.Round(_canvasH * aspect)));
+            _canvasW = Math.Max(
+                gridSize * _canvasScale,
+                MakeEven((int)MathF.Round(_canvasH * aspect))
+            );
         }
         else
         {
             _simW = SimSquare;
             _simH = SimSquare / aspect;
             _canvasW = gridSize * _canvasScale;
-            _canvasH = Math.Max(gridSize * _canvasScale, MakeEven((int)MathF.Round(_canvasW / aspect)));
+            _canvasH = Math.Max(
+                gridSize * _canvasScale,
+                MakeEven((int)MathF.Round(_canvasW / aspect))
+            );
         }
 
         _pixelSize = SimSquare / gridSize;
@@ -156,9 +169,17 @@ public sealed class ObamifyMorphSim
         _cMapX = new int[cw];
         _cMapY = new int[ch];
         for (int cx = 0; cx < cw; cx++)
-            _cMapX[cx] = Math.Clamp((int)(((long)cx * 2 + 1) * _canvasW / dims.Width), 0, _canvasW - 1);
+            _cMapX[cx] = Math.Clamp(
+                (int)(((long)cx * 2 + 1) * _canvasW / dims.Width),
+                0,
+                _canvasW - 1
+            );
         for (int cy = 0; cy < ch; cy++)
-            _cMapY[cy] = Math.Clamp((int)(((long)cy * 2 + 1) * _canvasH / dims.Height), 0, _canvasH - 1);
+            _cMapY[cy] = Math.Clamp(
+                (int)(((long)cy * 2 + 1) * _canvasH / dims.Height),
+                0,
+                _canvasH - 1
+            );
     }
 
     public int Age => _age;
@@ -185,8 +206,12 @@ public sealed class ObamifyMorphSim
         for (int i = 0; i < _particles.Length; i++)
         {
             ref readonly Particle p = ref _particles[i];
-            if (!float.IsFinite(p.PosX) || !float.IsFinite(p.PosY) ||
-                !float.IsFinite(p.VelX) || !float.IsFinite(p.VelY))
+            if (
+                !float.IsFinite(p.PosX)
+                || !float.IsFinite(p.PosY)
+                || !float.IsFinite(p.VelX)
+                || !float.IsFinite(p.VelY)
+            )
                 return true;
         }
         return false;
@@ -237,18 +262,32 @@ public sealed class ObamifyMorphSim
 
         if (_particles.Length >= 8192)
         {
-            Parallel.ForEach(
-                Partitioner.Create(0, _particles.Length, 512),
-                range =>
-                {
-                    for (int i = range.Item1; i < range.Item2; i++)
-                        ComputeParticleForce(i, wallSpace, dstPull, crowdScale, personalSpaceSq, alignment, invCell);
-                });
+            Parallel.ForEach(Partitioner.Create(0, _particles.Length, 512), range =>
+            {
+                for (int i = range.Item1; i < range.Item2; i++)
+                    ComputeParticleForce(
+                        i,
+                        wallSpace,
+                        dstPull,
+                        crowdScale,
+                        personalSpaceSq,
+                        alignment,
+                        invCell
+                    );
+            });
         }
         else
         {
             for (int i = 0; i < _particles.Length; i++)
-                ComputeParticleForce(i, wallSpace, dstPull, crowdScale, personalSpaceSq, alignment, invCell);
+                ComputeParticleForce(
+                    i,
+                    wallSpace,
+                    dstPull,
+                    crowdScale,
+                    personalSpaceSq,
+                    alignment,
+                    invCell
+                );
         }
 
         float damp = 0.955f - 0.115f * SmoothStep(0.50f, 0.92f, progress);
@@ -258,8 +297,10 @@ public sealed class ObamifyMorphSim
             ref Particle p = ref _particles[i];
             float vx = (p.VelX + p.AccX) * damp;
             float vy = (p.VelY + p.AccY) * damp;
-            if (!float.IsFinite(vx)) vx = 0.0f;
-            if (!float.IsFinite(vy)) vy = 0.0f;
+            if (!float.IsFinite(vx))
+                vx = 0.0f;
+            if (!float.IsFinite(vy))
+                vy = 0.0f;
 
             p.VelX = vx;
             p.VelY = vy;
@@ -282,7 +323,8 @@ public sealed class ObamifyMorphSim
         float crowdScale,
         float personalSpaceSq,
         float alignment,
-        float invCell)
+        float invCell
+    )
     {
         ref Particle p = ref _particles[i];
         float posX = p.PosX;
@@ -336,7 +378,8 @@ public sealed class ObamifyMorphSim
                             if (distSq > 1e-6f)
                             {
                                 float dist = MathF.Sqrt(distSq);
-                                float weight = (1.0f / dist) * (_personalSpace - dist) / _personalSpace;
+                                float weight =
+                                    (1.0f / dist) * (_personalSpace - dist) / _personalSpace;
                                 float netForce = -0.2f * weight * crowdScale;
                                 accX += odx * netForce;
                                 accY += ody * netForce;
@@ -408,27 +451,37 @@ public sealed class ObamifyMorphSim
                     ref readonly Particle p = ref _particles[i];
                     int px = _settledBaseX + p.DstCol * 2;
                     int py = _settledBaseY + p.DstRow * 2;
-                    byte y = p.Y, u = p.U, v = p.V;
+                    byte y = p.Y,
+                        u = p.U,
+                        v = p.V;
 
                     int idx0 = py * _canvasW + px;
                     int idx1 = idx0 + _canvasW;
-                    _canvasY[idx0] = y; _canvasY[idx0 + 1] = y;
-                    _canvasY[idx1] = y; _canvasY[idx1 + 1] = y;
+                    _canvasY[idx0] = y;
+                    _canvasY[idx0 + 1] = y;
+                    _canvasY[idx1] = y;
+                    _canvasY[idx1 + 1] = y;
 
-                    _canvasU[idx0] = u; _canvasU[idx0 + 1] = u;
-                    _canvasU[idx1] = u; _canvasU[idx1 + 1] = u;
+                    _canvasU[idx0] = u;
+                    _canvasU[idx0 + 1] = u;
+                    _canvasU[idx1] = u;
+                    _canvasU[idx1 + 1] = u;
 
-                    _canvasV[idx0] = v; _canvasV[idx0 + 1] = v;
-                    _canvasV[idx1] = v; _canvasV[idx1 + 1] = v;
+                    _canvasV[idx0] = v;
+                    _canvasV[idx0 + 1] = v;
+                    _canvasV[idx1] = v;
+                    _canvasV[idx1 + 1] = v;
                 }
             }
         }
         else
         {
             float snapT = Math.Clamp(
-                (_age - _options.SnapStartAge) / (float)Math.Max(1, _options.SettleAge - _options.SnapStartAge),
+                (_age - _options.SnapStartAge)
+                    / (float)Math.Max(1, _options.SettleAge - _options.SnapStartAge),
                 0.0f,
-                1.0f);
+                1.0f
+            );
             float invSnap = 1.0f - snapT;
             float snap = 1.0f - invSnap * invSnap * invSnap;
             float shrinkT = SmoothStep(0.0f, _options.SnapStartAge, _age);
@@ -456,7 +509,9 @@ public sealed class ObamifyMorphSim
                 int y0 = Math.Clamp((int)MathF.Floor(cy - halfH + 0.5f), 0, maxY);
                 int y1 = Math.Clamp((int)MathF.Ceiling(cy + halfH - 0.5f), y0, maxY);
 
-                byte y = p.Y, u = p.U, v = p.V;
+                byte y = p.Y,
+                    u = p.U,
+                    v = p.V;
                 for (int py = y0; py <= y1; py++)
                 {
                     int rowOffset = py * _canvasW;

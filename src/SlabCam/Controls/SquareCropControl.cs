@@ -23,21 +23,32 @@ public sealed class SquareCropControl : Control
         HandleBottomRight,
     }
 
-    public static readonly StyledProperty<Bitmap?> SourceBitmapProperty =
-        AvaloniaProperty.Register<SquareCropControl, Bitmap?>(nameof(SourceBitmap));
+    public static readonly StyledProperty<Bitmap?> SourceBitmapProperty = AvaloniaProperty.Register<
+        SquareCropControl,
+        Bitmap?
+    >(nameof(SourceBitmap));
 
-    public static readonly StyledProperty<Rect> CropRectPxProperty =
-        AvaloniaProperty.Register<SquareCropControl, Rect>(nameof(CropRectPx));
+    public static readonly StyledProperty<Rect> CropRectPxProperty = AvaloniaProperty.Register<
+        SquareCropControl,
+        Rect
+    >(nameof(CropRectPx));
 
-    public static readonly StyledProperty<IBrush?> AccentBrushProperty =
-        AvaloniaProperty.Register<SquareCropControl, IBrush?>(nameof(AccentBrush));
+    public static readonly StyledProperty<IBrush?> AccentBrushProperty = AvaloniaProperty.Register<
+        SquareCropControl,
+        IBrush?
+    >(nameof(AccentBrush));
 
     public static readonly StyledProperty<IBrush?> AccentForegroundBrushProperty =
         AvaloniaProperty.Register<SquareCropControl, IBrush?>(nameof(AccentForegroundBrush));
 
     static SquareCropControl()
     {
-        AffectsRender<SquareCropControl>(SourceBitmapProperty, CropRectPxProperty, AccentBrushProperty, AccentForegroundBrushProperty);
+        AffectsRender<SquareCropControl>(
+            SourceBitmapProperty,
+            CropRectPxProperty,
+            AccentBrushProperty,
+            AccentForegroundBrushProperty
+        );
         SourceBitmapProperty.Changed.AddClassHandler<SquareCropControl>((c, _) => c.ResetCrop());
     }
 
@@ -73,7 +84,10 @@ public sealed class SquareCropControl : Control
     public void ResetCrop()
     {
         if (SourceBitmap is { } bmp)
-            CropRectPx = TargetImageProcessor.ComputeInitialSquareCrop(bmp.PixelSize.Width, bmp.PixelSize.Height);
+            CropRectPx = TargetImageProcessor.ComputeInitialSquareCrop(
+                bmp.PixelSize.Width,
+                bmp.PixelSize.Height
+            );
         else
             CropRectPx = default;
     }
@@ -92,22 +106,36 @@ public sealed class SquareCropControl : Control
         context.DrawImage(bmp, new Rect(0, 0, bmp.PixelSize.Width, bmp.PixelSize.Height), imgRect);
 
         double scale = imgRect.Width / bmp.PixelSize.Width;
-        Rect cropPx = TargetImageProcessor.ClampSquareCrop(CropRectPx, bmp.PixelSize.Width, bmp.PixelSize.Height);
+        Rect cropPx = TargetImageProcessor.ClampSquareCrop(
+            CropRectPx,
+            bmp.PixelSize.Width,
+            bmp.PixelSize.Height
+        );
         var box = new Rect(
             imgRect.X + cropPx.X * scale,
             imgRect.Y + cropPx.Y * scale,
             cropPx.Width * scale,
-            cropPx.Height * scale);
+            cropPx.Height * scale
+        );
 
         IBrush scrim = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
         if (box.Y > imgRect.Y)
-            context.FillRectangle(scrim, new Rect(imgRect.X, imgRect.Y, imgRect.Width, box.Y - imgRect.Y));
+            context.FillRectangle(
+                scrim,
+                new Rect(imgRect.X, imgRect.Y, imgRect.Width, box.Y - imgRect.Y)
+            );
         if (box.Bottom < imgRect.Bottom)
-            context.FillRectangle(scrim, new Rect(imgRect.X, box.Bottom, imgRect.Width, imgRect.Bottom - box.Bottom));
+            context.FillRectangle(
+                scrim,
+                new Rect(imgRect.X, box.Bottom, imgRect.Width, imgRect.Bottom - box.Bottom)
+            );
         if (box.X > imgRect.X)
             context.FillRectangle(scrim, new Rect(imgRect.X, box.Y, box.X - imgRect.X, box.Height));
         if (box.Right < imgRect.Right)
-            context.FillRectangle(scrim, new Rect(box.Right, box.Y, imgRect.Right - box.Right, box.Height));
+            context.FillRectangle(
+                scrim,
+                new Rect(box.Right, box.Y, imgRect.Right - box.Right, box.Height)
+            );
 
         var guidePen = new Pen(new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)), 1);
         for (int i = 1; i <= 2; i++)
@@ -125,7 +153,13 @@ public sealed class SquareCropControl : Control
         var handlePen = new Pen(accentFg, 1.0);
         Span<Point> corners = [box.TopLeft, box.TopRight, box.BottomLeft, box.BottomRight];
         foreach (Point corner in corners)
-            context.DrawRectangle(accent, handlePen, new Rect(corner.X - 5, corner.Y - 5, 10, 10), 2, 2);
+            context.DrawRectangle(
+                accent,
+                handlePen,
+                new Rect(corner.X - 5, corner.Y - 5, 10, 10),
+                2,
+                2
+            );
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -151,7 +185,11 @@ public sealed class SquareCropControl : Control
         _lastClickUtc = now;
 
         _pressPos = pt;
-        _startCrop = TargetImageProcessor.ClampSquareCrop(CropRectPx, bmp.PixelSize.Width, bmp.PixelSize.Height);
+        _startCrop = TargetImageProcessor.ClampSquareCrop(
+            CropRectPx,
+            bmp.PixelSize.Width,
+            bmp.PixelSize.Height
+        );
         _mode = HitTestMode(pt, imgRect, bmp);
 
         if (_mode != DragMode.None)
@@ -176,8 +214,12 @@ public sealed class SquareCropControl : Control
         {
             Cursor = HitTestMode(pt, imgRect, bmp) switch
             {
-                DragMode.HandleTopLeft or DragMode.HandleBottomRight => new Cursor(StandardCursorType.TopLeftCorner),
-                DragMode.HandleTopRight or DragMode.HandleBottomLeft => new Cursor(StandardCursorType.TopRightCorner),
+                DragMode.HandleTopLeft or DragMode.HandleBottomRight => new Cursor(
+                    StandardCursorType.TopLeftCorner
+                ),
+                DragMode.HandleTopRight or DragMode.HandleBottomLeft => new Cursor(
+                    StandardCursorType.TopRightCorner
+                ),
                 DragMode.Pan => new Cursor(StandardCursorType.SizeAll),
                 _ => Cursor.Default,
             };
@@ -195,7 +237,8 @@ public sealed class SquareCropControl : Control
             CropRectPx = TargetImageProcessor.ClampSquareCrop(
                 new Rect(_startCrop.X + dx, _startCrop.Y + dy, _startCrop.Width, _startCrop.Height),
                 pw,
-                ph);
+                ph
+            );
             return;
         }
 
@@ -284,7 +327,8 @@ public sealed class SquareCropControl : Control
         CropRectPx = TargetImageProcessor.ClampSquareCrop(
             new Rect(cx - newSide * 0.5, cy - newSide * 0.5, newSide, newSide),
             pw,
-            ph);
+            ph
+        );
         e.Handled = true;
     }
 
@@ -305,19 +349,29 @@ public sealed class SquareCropControl : Control
     private DragMode HitTestMode(Point pt, Rect imgRect, Bitmap bmp)
     {
         double scale = imgRect.Width / bmp.PixelSize.Width;
-        Rect cropPx = TargetImageProcessor.ClampSquareCrop(CropRectPx, bmp.PixelSize.Width, bmp.PixelSize.Height);
+        Rect cropPx = TargetImageProcessor.ClampSquareCrop(
+            CropRectPx,
+            bmp.PixelSize.Width,
+            bmp.PixelSize.Height
+        );
         var box = new Rect(
             imgRect.X + cropPx.X * scale,
             imgRect.Y + cropPx.Y * scale,
             cropPx.Width * scale,
-            cropPx.Height * scale);
+            cropPx.Height * scale
+        );
 
         const double hitRadius = 14.0;
-        if (IsNear(pt, box.TopLeft, hitRadius)) return DragMode.HandleTopLeft;
-        if (IsNear(pt, box.TopRight, hitRadius)) return DragMode.HandleTopRight;
-        if (IsNear(pt, box.BottomLeft, hitRadius)) return DragMode.HandleBottomLeft;
-        if (IsNear(pt, box.BottomRight, hitRadius)) return DragMode.HandleBottomRight;
-        if (box.Contains(pt)) return DragMode.Pan;
+        if (IsNear(pt, box.TopLeft, hitRadius))
+            return DragMode.HandleTopLeft;
+        if (IsNear(pt, box.TopRight, hitRadius))
+            return DragMode.HandleTopRight;
+        if (IsNear(pt, box.BottomLeft, hitRadius))
+            return DragMode.HandleBottomLeft;
+        if (IsNear(pt, box.BottomRight, hitRadius))
+            return DragMode.HandleBottomRight;
+        if (box.Contains(pt))
+            return DragMode.Pan;
         return DragMode.None;
     }
 

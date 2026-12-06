@@ -52,7 +52,9 @@ public static partial class DiagLog
     }
 
     public static void Info(string component, string message) => Write("INF", component, message);
+
     public static void Warn(string component, string message) => Write("WRN", component, message);
+
     public static void Error(string component, string message, Exception? ex = null)
     {
         string full = ex is null ? message : $"{message} | {ex}";
@@ -89,7 +91,8 @@ public static partial class DiagLog
         int tid = Environment.CurrentManagedThreadId;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{now:yyyy-MM-dd HH:mm:ss.ffff} [{level}] [PID:{pid} TID:{tid}] [{component}] {message}");
+            $"{now:yyyy-MM-dd HH:mm:ss.ffff} [{level}] [PID:{pid} TID:{tid}] [{component}] {message}"
+        );
     }
 
     private static void EnsureWriterLocked(string? logDirOverride)
@@ -100,14 +103,21 @@ public static partial class DiagLog
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         string fileName = $"{s_prefix}-{procName}-{pid}-{stamp}.log";
 
-        string[] candidateDirs = !string.IsNullOrEmpty(logDirOverride)
-            ? [logDirOverride]
+        string[] candidateDirs =
+            !string.IsNullOrEmpty(logDirOverride) ? [logDirOverride]
             : OperatingSystem.IsWindows()
                 ? [VirtualCamProtocol.LogsDir, Path.Combine(Path.GetTempPath(), "SlabCam", "logs")]
-                : [
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "slabcam", "logs"),
-                    Path.Combine(Path.GetTempPath(), "slabcam-logs"),
-                  ];
+            :
+            [
+                Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    ".local",
+                    "state",
+                    "slabcam",
+                    "logs"
+                ),
+                Path.Combine(Path.GetTempPath(), "slabcam-logs"),
+            ];
 
         foreach (string dir in candidateDirs)
         {
@@ -122,8 +132,12 @@ public static partial class DiagLog
                     path,
                     FileMode.Append,
                     FileAccess.Write,
-                    FileShare.ReadWrite | FileShare.Delete);
-                s_writer = new StreamWriter(fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                    FileShare.ReadWrite | FileShare.Delete
+                );
+                s_writer = new StreamWriter(
+                    fs,
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+                )
                 {
                     AutoFlush = true,
                 };
@@ -145,13 +159,30 @@ public static partial class DiagLog
         if (s_writer is null)
             return;
 
-        s_writer.WriteLine(FormatLine("INF", "DiagLog", $"=== SlabCam Diagnostic Log Started ({s_prefix}) ==="));
-        s_writer.WriteLine(FormatLine("INF", "DiagLog",
-            $"Process={procName} PID={pid} 64Bit={Environment.Is64BitProcess} User={Environment.UserDomainName}\\{Environment.UserName} OS={Environment.OSVersion}"));
-        s_writer.WriteLine(FormatLine("INF", "DiagLog",
-            $"ProcessPath={Environment.ProcessPath ?? "<null>"} BaseDir={AppContext.BaseDirectory}"));
-        s_writer.WriteLine(FormatLine("INF", "DiagLog",
-            $"LogFile={path} SharedFramePath={VirtualCamProtocol.SharedFramePath} InstalledDllPath={VirtualCamProtocol.InstalledDllPath}"));
+        s_writer.WriteLine(
+            FormatLine("INF", "DiagLog", $"=== SlabCam Diagnostic Log Started ({s_prefix}) ===")
+        );
+        s_writer.WriteLine(
+            FormatLine(
+                "INF",
+                "DiagLog",
+                $"Process={procName} PID={pid} 64Bit={Environment.Is64BitProcess} User={Environment.UserDomainName}\\{Environment.UserName} OS={Environment.OSVersion}"
+            )
+        );
+        s_writer.WriteLine(
+            FormatLine(
+                "INF",
+                "DiagLog",
+                $"ProcessPath={Environment.ProcessPath ?? "<null>"} BaseDir={AppContext.BaseDirectory}"
+            )
+        );
+        s_writer.WriteLine(
+            FormatLine(
+                "INF",
+                "DiagLog",
+                $"LogFile={path} SharedFramePath={VirtualCamProtocol.SharedFramePath} InstalledDllPath={VirtualCamProtocol.InstalledDllPath}"
+            )
+        );
     }
 
     private static string GetProcessShortName()
@@ -162,9 +193,7 @@ public static partial class DiagLog
             if (!string.IsNullOrEmpty(path))
                 return SanitizeName(Path.GetFileNameWithoutExtension(path));
         }
-        catch
-        {
-        }
+        catch { }
         return "proc";
     }
 

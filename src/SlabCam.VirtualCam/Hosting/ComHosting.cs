@@ -20,7 +20,10 @@ public static partial class ComHosting
         DiagLog.Initialize("vcam");
         try
         {
-            DiagLog.Info("ComHosting", $"Module loaded: {GetCurrentModulePath()} CLSID={VirtualCamProtocol.ClsidGuid:B}");
+            DiagLog.Info(
+                "ComHosting",
+                $"Module loaded: {GetCurrentModulePath()} CLSID={VirtualCamProtocol.ClsidGuid:B}"
+            );
         }
         catch (Exception ex)
         {
@@ -32,7 +35,8 @@ public static partial class ComHosting
     public static uint DllRegisterServer() => WrapErrors(nameof(DllRegisterServer), RegisterServer);
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllUnregisterServer))]
-    public static uint DllUnregisterServer() => WrapErrors(nameof(DllUnregisterServer), UnregisterServer);
+    public static uint DllUnregisterServer() =>
+        WrapErrors(nameof(DllUnregisterServer), UnregisterServer);
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllCanUnloadNow))]
     public static uint DllCanUnloadNow()
@@ -44,32 +48,39 @@ public static partial class ComHosting
     }
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllGetClassObject))]
-    public static unsafe uint DllGetClassObject(nint rclsid, nint riid, nint ppv) => WrapErrors(nameof(DllGetClassObject), () =>
-    {
-        if (rclsid == 0 || riid == 0 || ppv == 0)
+    public static unsafe uint DllGetClassObject(nint rclsid, nint riid, nint ppv) =>
+        WrapErrors(nameof(DllGetClassObject), () =>
         {
-            DiagLog.Warn("ComHosting", $"DllGetClassObject null pointer rclsid=0x{rclsid:X} riid=0x{riid:X} ppv=0x{ppv:X}");
-            return Constants.E_POINTER;
-        }
+            if (rclsid == 0 || riid == 0 || ppv == 0)
+            {
+                DiagLog.Warn(
+                    "ComHosting",
+                    $"DllGetClassObject null pointer rclsid=0x{rclsid:X} riid=0x{riid:X} ppv=0x{ppv:X}"
+                );
+                return Constants.E_POINTER;
+            }
 
-        *(nint*)ppv = 0;
-        Guid clsid = *(Guid*)rclsid;
-        Guid iid = *(Guid*)riid;
-        DiagLog.Info("ComHosting", $"DllGetClassObject clsid={clsid:B} iid={iid:B}");
+            *(nint*)ppv = 0;
+            Guid clsid = *(Guid*)rclsid;
+            Guid iid = *(Guid*)riid;
+            DiagLog.Info("ComHosting", $"DllGetClassObject clsid={clsid:B} iid={iid:B}");
 
-        if (clsid != VirtualCamProtocol.ClsidGuid || iid != typeof(IClassFactory).GUID)
-        {
-            DiagLog.Warn("ComHosting", $"DllGetClassObject mismatch expectedClsid={VirtualCamProtocol.ClsidGuid:B} expectedIid={typeof(IClassFactory).GUID:B}");
-            return Constants.CLASS_E_CLASSNOTAVAILABLE;
-        }
+            if (clsid != VirtualCamProtocol.ClsidGuid || iid != typeof(IClassFactory).GUID)
+            {
+                DiagLog.Warn(
+                    "ComHosting",
+                    $"DllGetClassObject mismatch expectedClsid={VirtualCamProtocol.ClsidGuid:B} expectedIid={typeof(IClassFactory).GUID:B}"
+                );
+                return Constants.CLASS_E_CLASSNOTAVAILABLE;
+            }
 
-        var factory = new ClassFactory();
-        nint unk = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(factory, iid);
-        *(nint*)ppv = unk;
-        HRESULT hr = unk == 0 ? Constants.E_NOINTERFACE : Constants.S_OK;
-        DiagLog.Info("ComHosting", $"DllGetClassObject -> hr=0x{hr.Value:X8} unk=0x{unk:X}");
-        return hr;
-    });
+            var factory = new ClassFactory();
+            nint unk = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(factory, iid);
+            *(nint*)ppv = unk;
+            HRESULT hr = unk == 0 ? Constants.E_NOINTERFACE : Constants.S_OK;
+            DiagLog.Info("ComHosting", $"DllGetClassObject -> hr=0x{hr.Value:X8} unk=0x{unk:X}");
+            return hr;
+        });
 
     private static uint WrapErrors(string op, Func<HRESULT> action)
     {
@@ -98,7 +109,17 @@ public static partial class ComHosting
         string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}\InprocServer32";
         DiagLog.Info("ComHosting", $"RegisterServer dllPath={dllPath} key=HKLM\\{subKey}");
 
-        int rc = RegCreateKeyExW(HkeyLocalMachine, subKey, 0, null, 0, KeyWrite, 0, out nint key, out _);
+        int rc = RegCreateKeyExW(
+            HkeyLocalMachine,
+            subKey,
+            0,
+            null,
+            0,
+            KeyWrite,
+            0,
+            out nint key,
+            out _
+        );
         if (rc != 0)
         {
             DiagLog.Error("ComHosting", $"RegCreateKeyExW failed rc={rc}");
@@ -158,10 +179,13 @@ public static partial class ComHosting
     private static unsafe string GetCurrentModulePath()
     {
         delegate* unmanaged<uint> ptr = &DllUnregisterServer;
-        if (!GetModuleHandleExW(
-            GetModuleHandleExFlagFromAddress | GetModuleHandleExFlagUnchangedRefCount,
-            (nint)ptr,
-            out nint module))
+        if (
+            !GetModuleHandleExW(
+                GetModuleHandleExFlagFromAddress | GetModuleHandleExFlagUnchangedRefCount,
+                (nint)ptr,
+                out nint module
+            )
+        )
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
@@ -176,10 +200,18 @@ public static partial class ComHosting
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetModuleHandleExW(uint dwFlags, nint lpModuleName, out nint phModule);
+    private static partial bool GetModuleHandleExW(
+        uint dwFlags,
+        nint lpModuleName,
+        out nint phModule
+    );
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static unsafe partial uint GetModuleFileNameW(nint hModule, char* lpFilename, uint nSize);
+    private static unsafe partial uint GetModuleFileNameW(
+        nint hModule,
+        char* lpFilename,
+        uint nSize
+    );
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegCreateKeyExW(
@@ -191,7 +223,8 @@ public static partial class ComHosting
         uint samDesired,
         nint lpSecurityAttributes,
         out nint phkResult,
-        out uint lpdwDisposition);
+        out uint lpdwDisposition
+    );
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static unsafe partial int RegSetValueExW(
@@ -200,7 +233,8 @@ public static partial class ComHosting
         uint reserved,
         uint dwType,
         void* lpData,
-        uint cbData);
+        uint cbData
+    );
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegDeleteTreeW(nint hKey, string lpSubKey);

@@ -27,7 +27,11 @@ public static class ObamifyAssets
     public static ObamifyTarget GetTarget(int gridSize)
     {
         if (gridSize is < 16 or > BaseSize)
-            throw new ArgumentOutOfRangeException(nameof(gridSize), gridSize, $"GridSize must be between 16 and {BaseSize}.");
+            throw new ArgumentOutOfRangeException(
+                nameof(gridSize),
+                gridSize,
+                $"GridSize must be between 16 and {BaseSize}."
+            );
 
         return s_cache.GetOrAdd(gridSize, static n => BuildTarget(s_raw.Value, n));
     }
@@ -35,7 +39,11 @@ public static class ObamifyAssets
     public static ObamifyTarget CreateCustomTarget(int size, byte[] rgb, int[]? weights = null)
     {
         if (size is < 16 or > BaseSize)
-            throw new ArgumentOutOfRangeException(nameof(size), size, $"GridSize must be between 16 and {BaseSize}.");
+            throw new ArgumentOutOfRangeException(
+                nameof(size),
+                size,
+                $"GridSize must be between 16 and {BaseSize}."
+            );
         int count = size * size;
         if (rgb.Length != count * 3)
             throw new ArgumentException($"Expected {count * 3} RGB bytes.", nameof(rgb));
@@ -60,12 +68,18 @@ public static class ObamifyAssets
     {
         Assembly asm = typeof(ObamifyAssets).Assembly;
         string? resourceName = asm.GetManifestResourceNames()
-            .FirstOrDefault(static n => n.EndsWith("obama256.dat.gz", StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(static n =>
+                n.EndsWith("obama256.dat.gz", StringComparison.OrdinalIgnoreCase)
+            );
         if (resourceName is null)
-            throw new InvalidOperationException("Missing embedded Obamify target resource (obama256.dat.gz).");
+            throw new InvalidOperationException(
+                "Missing embedded Obamify target resource (obama256.dat.gz)."
+            );
 
         using Stream compressed = asm.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException($"Unable to open embedded resource '{resourceName}'.");
+            ?? throw new InvalidOperationException(
+                $"Unable to open embedded resource '{resourceName}'."
+            );
         using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
         using var ms = new MemoryStream();
         gzip.CopyTo(ms);
@@ -76,12 +90,16 @@ public static class ObamifyAssets
 
         int size = BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(4, 2));
         if (size != BaseSize)
-            throw new InvalidDataException($"Unexpected Obamify target dimension {size}; expected {BaseSize}.");
+            throw new InvalidDataException(
+                $"Unexpected Obamify target dimension {size}; expected {BaseSize}."
+            );
 
         int rgbLen = size * size * 3;
         int weightsLen = size * size;
         if (raw.Length != 6 + rgbLen + weightsLen)
-            throw new InvalidDataException($"Corrupt Obamify target payload length ({raw.Length} bytes).");
+            throw new InvalidDataException(
+                $"Corrupt Obamify target payload length ({raw.Length} bytes)."
+            );
 
         byte[] rgb = new byte[rgbLen];
         byte[] weights = new byte[weightsLen];
@@ -120,7 +138,11 @@ public static class ObamifyAssets
                 int ix0 = Math.Clamp((int)Math.Floor(sx0), 0, raw.Size - 1);
                 int ix1 = Math.Clamp((int)Math.Ceiling(sx1) - 1, ix0, raw.Size - 1);
 
-                double sumR = 0, sumG = 0, sumB = 0, sumW = 0, totalArea = 0;
+                double sumR = 0,
+                    sumG = 0,
+                    sumB = 0,
+                    sumW = 0,
+                    totalArea = 0;
                 for (int sy = iy0; sy <= iy1; sy++)
                 {
                     double wy = Math.Min(sy + 1.0, sy1) - Math.Max(sy, sy0);

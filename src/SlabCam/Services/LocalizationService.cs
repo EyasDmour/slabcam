@@ -15,7 +15,8 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public LocalizationService(string? languageOverride = null, string? languageFilePath = null)
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _languageFilePath = languageFilePath ?? Path.Combine(home, ".config", "omarchy", "language");
+        _languageFilePath = languageFilePath
+            ?? Path.Combine(home, ".config", "omarchy", "language");
 
         LoadCatalog("en", _english);
 
@@ -54,14 +55,18 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string FunEffects => this["Fun Effects"];
     public string SpinThatShit => this["Spin That Shit"];
     public string Obamified => this["Obamified"];
-    public string ObamifyTooltip => this["Freeze frame and morph pixels into Obama (adapted from Spu7Nix/obamify, MIT)"];
-    public string ObamifyCredit => this["Obamify effect adapted from Spu7Nix/obamify (MIT License)"];
+    public string ObamifyTooltip =>
+        this["Freeze frame and morph pixels into Obama (adapted from Spu7Nix/obamify, MIT)"];
+    public string ObamifyCredit =>
+        this["Obamify effect adapted from Spu7Nix/obamify (MIT License)"];
     public string ObamaStrength => this["Obama strength"];
-    public string ObamaStrengthTooltip => this["Lower keeps more of your original frame (applies on next Obamify)"];
+    public string ObamaStrengthTooltip =>
+        this["Lower keeps more of your original frame (applies on next Obamify)"];
     public string ChooseTarget => this["Choose…"];
     public string ResetTargetTooltip => this["Reset target back to Obama"];
     public string CropTargetTitle => this["Crop Target Image"];
-    public string CropTargetHint => this["Drag to move, drag corners or scroll to resize (1:1 square, 128×128)."];
+    public string CropTargetHint =>
+        this["Drag to move, drag corners or scroll to resize (1:1 square, 128×128)."];
     public string Reset => this["Reset"];
     public string Cancel => this["Cancel"];
     public string UseTarget => this["Use Target"];
@@ -81,9 +86,7 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string this[string key] => Translate(key);
 
     public string Translate(string key) =>
-        _active.TryGetValue(key, out string? value) && !string.IsNullOrEmpty(value)
-            ? value
-            : key;
+        _active.TryGetValue(key, out string? value) && !string.IsNullOrEmpty(value) ? value : key;
 
     public string Format(string key, params object[] args)
     {

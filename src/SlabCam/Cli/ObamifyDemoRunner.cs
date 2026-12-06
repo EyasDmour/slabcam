@@ -5,9 +5,9 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using SlabCam.Effects;
 using SlabCam.Models;
 using SlabCam.Processing;
-using SlabCam.Effects;
 
 namespace SlabCam.Cli;
 
@@ -15,7 +15,8 @@ public static class ObamifyDemoRunner
 {
     public static int Run(string outDir)
     {
-        AppBuilder.Configure<App>()
+        AppBuilder
+            .Configure<App>()
             .UsePlatformDetect()
             .UseSkia()
             .WithInterFont()
@@ -33,21 +34,47 @@ public static class ObamifyDemoRunner
         byte[] benchDst = new byte[benchDims.Yuv420Length];
 
         // Warm-up JIT.
-        ObamifySolver.SampleYuv420Grid(benchSrc, benchDims, options.GridSize, out byte[] warmRgb, out byte[] warmYuv);
+        ObamifySolver.SampleYuv420Grid(
+            benchSrc,
+            benchDims,
+            options.GridSize,
+            out byte[] warmRgb,
+            out byte[] warmYuv
+        );
         int[] warmAssign = ObamifySolver.SolveGenetic(warmRgb, target, options);
-        var warmSim = new ObamifyMorphSim(benchDims, options.GridSize, warmYuv, warmAssign, options);
+        var warmSim = new ObamifyMorphSim(
+            benchDims,
+            options.GridSize,
+            warmYuv,
+            warmAssign,
+            options
+        );
         warmSim.Advance(1.0 / 30.0);
         warmSim.RenderYuv420(benchDst);
 
         long solveStart = Stopwatch.GetTimestamp();
-        ObamifySolver.SampleYuv420Grid(benchSrc, benchDims, options.GridSize, out byte[] srcRgb, out byte[] srcYuv);
+        ObamifySolver.SampleYuv420Grid(
+            benchSrc,
+            benchDims,
+            options.GridSize,
+            out byte[] srcRgb,
+            out byte[] srcYuv
+        );
         int[] assignments = ObamifySolver.SolveGenetic(srcRgb, target, options);
         double solveMs = Stopwatch.GetElapsedTime(solveStart).TotalMilliseconds;
 
-        Console.WriteLine($"SlabCam.Effects Obamify benchmark (Grid={options.GridSize}x{options.GridSize}, 1920x1080):");
+        Console.WriteLine(
+            $"SlabCam.Effects Obamify benchmark (Grid={options.GridSize}x{options.GridSize}, 1920x1080):"
+        );
         Console.WriteLine($"  Sample + SolveGenetic: {solveMs:F1} ms");
 
-        var benchSim = new ObamifyMorphSim(benchDims, options.GridSize, srcYuv, assignments, options);
+        var benchSim = new ObamifyMorphSim(
+            benchDims,
+            options.GridSize,
+            srcYuv,
+            assignments,
+            options
+        );
         double totalRenderMs = 0.0;
         double minRenderMs = double.MaxValue;
         double maxRenderMs = 0.0;
@@ -65,15 +92,29 @@ public static class ObamifyDemoRunner
 
         double avgMs = totalRenderMs / benchFrames;
         double fps = avgMs > 0 ? 1000.0 / avgMs : 0;
-        Console.WriteLine($"  Morph + Render (60f):  avg={avgMs:F2} ms/frame  (min={minRenderMs:F2}, max={maxRenderMs:F2})  => ~{fps:F1} fps max");
+        Console.WriteLine(
+            $"  Morph + Render (60f):  avg={avgMs:F2} ms/frame  (min={minRenderMs:F2}, max={maxRenderMs:F2})  => ~{fps:F1} fps max"
+        );
 
         // Render 1280x720 animation frames (30 fps x 3.6s = 108 frames) & contact sheet.
         var sampleDims = new FrameDimensions(1280, 720);
         byte[] sampleSrc = MakeWebcamTestSceneYuv420(sampleDims);
         byte[] sampleDst = new byte[sampleDims.Yuv420Length];
-        ObamifySolver.SampleYuv420Grid(sampleSrc, sampleDims, options.GridSize, out byte[] sampleRgb, out byte[] sampleYuv);
+        ObamifySolver.SampleYuv420Grid(
+            sampleSrc,
+            sampleDims,
+            options.GridSize,
+            out byte[] sampleRgb,
+            out byte[] sampleYuv
+        );
         int[] sampleAssignments = ObamifySolver.SolveGenetic(sampleRgb, target, options);
-        var sim = new ObamifyMorphSim(sampleDims, options.GridSize, sampleYuv, sampleAssignments, options);
+        var sim = new ObamifyMorphSim(
+            sampleDims,
+            options.GridSize,
+            sampleYuv,
+            sampleAssignments,
+            options
+        );
 
         var converter = new FrameProcessor();
         const int totalFrames = 108;
@@ -98,7 +139,10 @@ public static class ObamifyDemoRunner
         using var sheet = new RenderTargetBitmap(new PixelSize(sheetW, sheetH), new Vector(96, 96));
         using (DrawingContext ctx = sheet.CreateDrawingContext())
         {
-            ctx.FillRectangle(new SolidColorBrush(Color.FromRgb(18, 18, 22)), new Rect(0, 0, sheetW, sheetH));
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromRgb(18, 18, 22)),
+                new Rect(0, 0, sheetW, sheetH)
+            );
             var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
             var borderPen = new Pen(new SolidColorBrush(Color.FromRgb(80, 80, 92)), 1);
             var labelBg = new SolidColorBrush(Color.FromArgb(190, 0, 0, 0));
@@ -119,14 +163,31 @@ public static class ObamifyDemoRunner
                 if (f is 15 or 30 or 45 or 60 or 75 or 90 or 105)
                     speedSamples.Add($"t={f / 30.0:F1}s:{sim.ComputeMeanSpeed():F2}");
 
-                FrameDimensions animSize = converter.Yuv420ToBgra32(sampleDst, sampleDims, animBgra, false, false, 640);
+                FrameDimensions animSize = converter.Yuv420ToBgra32(
+                    sampleDst,
+                    sampleDims,
+                    animBgra,
+                    false,
+                    false,
+                    640
+                );
                 using WriteableBitmap frameBmp = CreateBitmapFromBgra(animBgra, animSize);
-                frameBmp.Save(Path.Combine(framesDir, $"frame_{f:D3}.png"), PngBitmapEncoderOptions.Default);
+                frameBmp.Save(
+                    Path.Combine(framesDir, $"frame_{f:D3}.png"),
+                    PngBitmapEncoderOptions.Default
+                );
 
                 if (sheetSet.Contains(f))
                 {
                     int slot = sheetOrder[f];
-                    FrameDimensions thumbSize = converter.Yuv420ToBgra32(sampleDst, sampleDims, thumbBgra, false, false, tileW);
+                    FrameDimensions thumbSize = converter.Yuv420ToBgra32(
+                        sampleDst,
+                        sampleDims,
+                        thumbBgra,
+                        false,
+                        false,
+                        tileW
+                    );
                     using WriteableBitmap tileBmp = CreateBitmapFromBgra(thumbBgra, thumbSize);
 
                     int col = slot % cols;
@@ -135,7 +196,11 @@ public static class ObamifyDemoRunner
                     double oy = pad + row * (tileH + pad);
                     var tileRect = new Rect(ox, oy, tileW, tileH);
 
-                    ctx.DrawImage(tileBmp, new Rect(0, 0, thumbSize.Width, thumbSize.Height), tileRect);
+                    ctx.DrawImage(
+                        tileBmp,
+                        new Rect(0, 0, thumbSize.Width, thumbSize.Height),
+                        tileRect
+                    );
                     ctx.DrawRectangle(null, borderPen, tileRect);
 
                     double sec = f / 30.0;
@@ -146,7 +211,8 @@ public static class ObamifyDemoRunner
                         FlowDirection.LeftToRight,
                         typeface,
                         13,
-                        labelFg);
+                        labelFg
+                    );
                     ctx.DrawText(labelText, new Point(ox + 12, oy + 9));
                 }
             }
@@ -167,7 +233,8 @@ public static class ObamifyDemoRunner
             new PixelSize(dims.Width, dims.Height),
             new Vector(96, 96),
             PixelFormat.Bgra8888,
-            AlphaFormat.Opaque);
+            AlphaFormat.Opaque
+        );
         using ILockedFramebuffer fb = bmp.Lock();
         int rowBytes = dims.Width * 4;
         for (int y = 0; y < dims.Height; y++)
@@ -210,9 +277,18 @@ public static class ObamifyDemoRunner
             };
             ctx.FillRectangle(glowGrad, new Rect(0, 0, w, h));
 
-            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(120, 82, 54, 42)), new Rect(w * 0.76, h * 0.14, w * 0.18, h * 0.72));
-            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(140, 156, 72, 58)), new Rect(w * 0.78, h * 0.20, w * 0.06, h * 0.22));
-            ctx.FillRectangle(new SolidColorBrush(Color.FromArgb(140, 62, 92, 124)), new Rect(w * 0.85, h * 0.22, w * 0.06, h * 0.20));
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromArgb(120, 82, 54, 42)),
+                new Rect(w * 0.76, h * 0.14, w * 0.18, h * 0.72)
+            );
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromArgb(140, 156, 72, 58)),
+                new Rect(w * 0.78, h * 0.20, w * 0.06, h * 0.22)
+            );
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromArgb(140, 62, 92, 124)),
+                new Rect(w * 0.85, h * 0.22, w * 0.06, h * 0.20)
+            );
 
             // Medium close-up blazer shoulders & bright shirt collar.
             var blazerGrad = new LinearGradientBrush
@@ -226,8 +302,14 @@ public static class ObamifyDemoRunner
                 ],
             };
             ctx.DrawEllipse(blazerGrad, null, new Point(w * 0.5, h * 1.02), w * 0.36, h * 0.42);
-            ctx.FillRectangle(new SolidColorBrush(Color.FromRgb(234, 238, 244)), new Rect(w * 0.42, h * 0.64, w * 0.16, h * 0.28));
-            ctx.FillRectangle(new SolidColorBrush(Color.FromRgb(166, 118, 92)), new Rect(w * 0.455, h * 0.54, w * 0.09, h * 0.14));
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromRgb(234, 238, 244)),
+                new Rect(w * 0.42, h * 0.64, w * 0.16, h * 0.28)
+            );
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromRgb(166, 118, 92)),
+                new Rect(w * 0.455, h * 0.54, w * 0.09, h * 0.14)
+            );
 
             // Close portrait head filling center ~30% width with warm skin + highlight + dark eyes/hair.
             var skinGrad = new RadialGradientBrush
@@ -242,14 +324,41 @@ public static class ObamifyDemoRunner
                 ],
             };
             ctx.DrawEllipse(skinGrad, null, new Point(w * 0.5, h * 0.40), w * 0.145, h * 0.255);
-            ctx.DrawEllipse(new SolidColorBrush(Color.FromRgb(28, 24, 24)), null, new Point(w * 0.5, h * 0.18), w * 0.135, h * 0.095);
-            ctx.DrawEllipse(new SolidColorBrush(Color.FromRgb(42, 32, 28)), null, new Point(w * 0.445, h * 0.38), w * 0.022, h * 0.015);
-            ctx.DrawEllipse(new SolidColorBrush(Color.FromRgb(42, 32, 28)), null, new Point(w * 0.555, h * 0.38), w * 0.022, h * 0.015);
-            ctx.FillRectangle(new SolidColorBrush(Color.FromRgb(242, 236, 232)), new Rect(w * 0.45, h * 0.50, w * 0.10, h * 0.032));
+            ctx.DrawEllipse(
+                new SolidColorBrush(Color.FromRgb(28, 24, 24)),
+                null,
+                new Point(w * 0.5, h * 0.18),
+                w * 0.135,
+                h * 0.095
+            );
+            ctx.DrawEllipse(
+                new SolidColorBrush(Color.FromRgb(42, 32, 28)),
+                null,
+                new Point(w * 0.445, h * 0.38),
+                w * 0.022,
+                h * 0.015
+            );
+            ctx.DrawEllipse(
+                new SolidColorBrush(Color.FromRgb(42, 32, 28)),
+                null,
+                new Point(w * 0.555, h * 0.38),
+                w * 0.022,
+                h * 0.015
+            );
+            ctx.FillRectangle(
+                new SolidColorBrush(Color.FromRgb(242, 236, 232)),
+                new Rect(w * 0.45, h * 0.50, w * 0.10, h * 0.032)
+            );
 
             var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
-            var title = new FormattedText("SLABCAM", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                typeface, Math.Max(18, h / 16.0), new SolidColorBrush(Color.FromRgb(240, 206, 64)));
+            var title = new FormattedText(
+                "SLABCAM",
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                typeface,
+                Math.Max(18, h / 16.0),
+                new SolidColorBrush(Color.FromRgb(240, 206, 64))
+            );
             ctx.DrawText(title, new Point(w * 0.06, h * 0.78));
         }
 
@@ -299,9 +408,24 @@ public static class ObamifyDemoRunner
                 for (int cx = 0; cx < cw; cx++)
                 {
                     int sx = cx * 2;
-                    uint p00 = rgb0[sx], p01 = rgb0[sx + 1], p10 = rgb1[sx], p11 = rgb1[sx + 1];
-                    int r = (int)(((p00 >> 16) & 0xFF) + ((p01 >> 16) & 0xFF) + ((p10 >> 16) & 0xFF) + ((p11 >> 16) & 0xFF)) / 4;
-                    int g = (int)(((p00 >> 8) & 0xFF) + ((p01 >> 8) & 0xFF) + ((p10 >> 8) & 0xFF) + ((p11 >> 8) & 0xFF)) / 4;
+                    uint p00 = rgb0[sx],
+                        p01 = rgb0[sx + 1],
+                        p10 = rgb1[sx],
+                        p11 = rgb1[sx + 1];
+                    int r =
+                        (int)(
+                            ((p00 >> 16) & 0xFF)
+                            + ((p01 >> 16) & 0xFF)
+                            + ((p10 >> 16) & 0xFF)
+                            + ((p11 >> 16) & 0xFF)
+                        ) / 4;
+                    int g =
+                        (int)(
+                            ((p00 >> 8) & 0xFF)
+                            + ((p01 >> 8) & 0xFF)
+                            + ((p10 >> 8) & 0xFF)
+                            + ((p11 >> 8) & 0xFF)
+                        ) / 4;
                     int b = (int)((p00 & 0xFF) + (p01 & 0xFF) + (p10 & 0xFF) + (p11 & 0xFF)) / 4;
                     int uv = 128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8);
                     int vv = 128 + ((112 * r - 94 * g - 18 * b + 128) >> 8);

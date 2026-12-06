@@ -23,29 +23,45 @@ public sealed class CropOverlayControl : Control
         HandleBottomRight,
     }
 
-    public static readonly StyledProperty<Rect> ContentRectProperty =
-        AvaloniaProperty.Register<CropOverlayControl, Rect>(nameof(ContentRect));
+    public static readonly StyledProperty<Rect> ContentRectProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        Rect
+    >(nameof(ContentRect));
 
-    public static readonly StyledProperty<double> CropXProperty =
-        AvaloniaProperty.Register<CropOverlayControl, double>(nameof(CropX));
+    public static readonly StyledProperty<double> CropXProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        double
+    >(nameof(CropX));
 
-    public static readonly StyledProperty<double> CropYProperty =
-        AvaloniaProperty.Register<CropOverlayControl, double>(nameof(CropY));
+    public static readonly StyledProperty<double> CropYProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        double
+    >(nameof(CropY));
 
-    public static readonly StyledProperty<double> CropWProperty =
-        AvaloniaProperty.Register<CropOverlayControl, double>(nameof(CropW), 1.0);
+    public static readonly StyledProperty<double> CropWProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        double
+    >(nameof(CropW), 1.0);
 
-    public static readonly StyledProperty<double> CropHProperty =
-        AvaloniaProperty.Register<CropOverlayControl, double>(nameof(CropH), 1.0);
+    public static readonly StyledProperty<double> CropHProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        double
+    >(nameof(CropH), 1.0);
 
-    public static readonly StyledProperty<bool> CropActiveProperty =
-        AvaloniaProperty.Register<CropOverlayControl, bool>(nameof(CropActive));
+    public static readonly StyledProperty<bool> CropActiveProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        bool
+    >(nameof(CropActive));
 
-    public static readonly StyledProperty<bool> LockAspectProperty =
-        AvaloniaProperty.Register<CropOverlayControl, bool>(nameof(LockAspect), true);
+    public static readonly StyledProperty<bool> LockAspectProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        bool
+    >(nameof(LockAspect), true);
 
-    public static readonly StyledProperty<IBrush?> AccentBrushProperty =
-        AvaloniaProperty.Register<CropOverlayControl, IBrush?>(nameof(AccentBrush));
+    public static readonly StyledProperty<IBrush?> AccentBrushProperty = AvaloniaProperty.Register<
+        CropOverlayControl,
+        IBrush?
+    >(nameof(AccentBrush));
 
     public static readonly StyledProperty<IBrush?> AccentForegroundBrushProperty =
         AvaloniaProperty.Register<CropOverlayControl, IBrush?>(nameof(AccentForegroundBrush));
@@ -53,13 +69,26 @@ public sealed class CropOverlayControl : Control
     static CropOverlayControl()
     {
         AffectsRender<CropOverlayControl>(
-            ContentRectProperty, CropXProperty, CropYProperty, CropWProperty, CropHProperty,
-            CropActiveProperty, AccentBrushProperty, AccentForegroundBrushProperty);
+            ContentRectProperty,
+            CropXProperty,
+            CropYProperty,
+            CropWProperty,
+            CropHProperty,
+            CropActiveProperty,
+            AccentBrushProperty,
+            AccentForegroundBrushProperty
+        );
     }
 
     private static readonly IBrush ScrimBrush = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
-    private static readonly Pen GuidePen = new(new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)), 1);
-    private static readonly Pen IdleBorderPen = new(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), 1.0);
+    private static readonly Pen GuidePen = new(
+        new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)),
+        1
+    );
+    private static readonly Pen IdleBorderPen = new(
+        new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)),
+        1.0
+    );
     private static readonly Cursor TopLeftCursor = new(StandardCursorType.TopLeftCorner);
     private static readonly Cursor TopRightCursor = new(StandardCursorType.TopRightCorner);
     private static readonly Cursor PanCursor = new(StandardCursorType.SizeAll);
@@ -153,7 +182,8 @@ public sealed class CropOverlayControl : Control
         double bh = CropH * cr.Height;
         var box = new Rect(bx, by, bw, bh);
 
-        bool showMask = CropActive || (_mode != DragMode.None && (_mode != DragMode.DrawNew || _moved));
+        bool showMask =
+            CropActive || (_mode != DragMode.None && (_mode != DragMode.DrawNew || _moved));
         IBrush accent = AccentBrush ?? Brushes.Gold;
         IBrush accentFg = AccentForegroundBrush ?? Brushes.Black;
 
@@ -162,11 +192,17 @@ public sealed class CropOverlayControl : Control
             if (by > cr.Y)
                 context.FillRectangle(ScrimBrush, new Rect(cr.X, cr.Y, cr.Width, by - cr.Y));
             if (box.Bottom < cr.Bottom)
-                context.FillRectangle(ScrimBrush, new Rect(cr.X, box.Bottom, cr.Width, cr.Bottom - box.Bottom));
+                context.FillRectangle(
+                    ScrimBrush,
+                    new Rect(cr.X, box.Bottom, cr.Width, cr.Bottom - box.Bottom)
+                );
             if (bx > cr.X)
                 context.FillRectangle(ScrimBrush, new Rect(cr.X, by, bx - cr.X, bh));
             if (box.Right < cr.Right)
-                context.FillRectangle(ScrimBrush, new Rect(box.Right, by, cr.Right - box.Right, bh));
+                context.FillRectangle(
+                    ScrimBrush,
+                    new Rect(box.Right, by, cr.Right - box.Right, bh)
+                );
 
             // Rule-of-thirds guides
             for (int i = 1; i <= 2; i++)
@@ -194,13 +230,7 @@ public sealed class CropOverlayControl : Control
 
             context.DrawRectangle(null, _accentBorderPen, box);
 
-            Span<Point> corners =
-            [
-                box.TopLeft,
-                box.TopRight,
-                box.BottomLeft,
-                box.BottomRight,
-            ];
+            Span<Point> corners = [box.TopLeft, box.TopRight, box.BottomLeft, box.BottomRight];
             foreach (Point corner in corners)
             {
                 var r = new Rect(corner.X - 5, corner.Y - 5, 10, 10);
@@ -286,13 +316,25 @@ public sealed class CropOverlayControl : Control
 
             if (LockAspect)
             {
-                double side = Math.Max(minS, Math.Max(Math.Abs(cx - _anchorX), Math.Abs(cy - _anchorY)));
+                double side = Math.Max(
+                    minS,
+                    Math.Max(Math.Abs(cx - _anchorX), Math.Abs(cy - _anchorY))
+                );
                 double maxSide = Math.Min(
                     cx >= _anchorX ? (1.0 - _anchorX) : _anchorX,
-                    cy >= _anchorY ? (1.0 - _anchorY) : _anchorY);
+                    cy >= _anchorY ? (1.0 - _anchorY) : _anchorY
+                );
                 side = Math.Clamp(side, minS, Math.Max(minS, maxSide));
-                double l = Math.Clamp(cx >= _anchorX ? _anchorX : (_anchorX - side), 0.0, 1.0 - side);
-                double t = Math.Clamp(cy >= _anchorY ? _anchorY : (_anchorY - side), 0.0, 1.0 - side);
+                double l = Math.Clamp(
+                    cx >= _anchorX ? _anchorX : (_anchorX - side),
+                    0.0,
+                    1.0 - side
+                );
+                double t = Math.Clamp(
+                    cy >= _anchorY ? _anchorY : (_anchorY - side),
+                    0.0,
+                    1.0 - side
+                );
                 CropChanged?.Invoke(l, t, side, side);
             }
             else
@@ -412,13 +454,18 @@ public sealed class CropOverlayControl : Control
             cr.X + CropX * cr.Width,
             cr.Y + CropY * cr.Height,
             CropW * cr.Width,
-            CropH * cr.Height);
+            CropH * cr.Height
+        );
 
         const double hitRadius = 14.0;
-        if (IsNear(pt, box.TopLeft, hitRadius)) return DragMode.HandleTopLeft;
-        if (IsNear(pt, box.TopRight, hitRadius)) return DragMode.HandleTopRight;
-        if (IsNear(pt, box.BottomLeft, hitRadius)) return DragMode.HandleBottomLeft;
-        if (IsNear(pt, box.BottomRight, hitRadius)) return DragMode.HandleBottomRight;
+        if (IsNear(pt, box.TopLeft, hitRadius))
+            return DragMode.HandleTopLeft;
+        if (IsNear(pt, box.TopRight, hitRadius))
+            return DragMode.HandleTopRight;
+        if (IsNear(pt, box.BottomLeft, hitRadius))
+            return DragMode.HandleBottomLeft;
+        if (IsNear(pt, box.BottomRight, hitRadius))
+            return DragMode.HandleBottomRight;
 
         if (box.Inflate(-8).Contains(pt))
             return DragMode.Pan;

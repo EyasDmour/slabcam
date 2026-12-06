@@ -1,13 +1,13 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.RegularExpressions;
-using SlabCam.Services;
-using SlabCam.ViewModels;
 using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
+using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
+using SlabCam.ViewModels;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -20,9 +20,16 @@ public sealed partial class ViewModelAndLocalizationTests
         public IReadOnlyList<CameraInfo> CamerasToReturn { get; set; } = [];
         public int ListCamerasCalls { get; private set; }
 
-        public Task<string> GetScrcpyVersionAsync(CancellationToken ct = default) => Task.FromResult("5.0.1");
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => Task.FromResult(DevicesToReturn);
-        public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default)
+        public Task<string> GetScrcpyVersionAsync(CancellationToken ct = default) =>
+            Task.FromResult("5.0.1");
+
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) =>
+            Task.FromResult(DevicesToReturn);
+
+        public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(
+            string serial,
+            CancellationToken ct = default
+        )
         {
             ListCamerasCalls++;
             return Task.FromResult(CamerasToReturn);
@@ -32,14 +39,17 @@ public sealed partial class ViewModelAndLocalizationTests
     private sealed class FakeVirtualCameraSetup : IVirtualCameraSetup
     {
         public string FindVirtualDevice() => "/dev/video2";
-        public Task<(bool Success, string DevicePath, string? Error)> EnsureVirtualDeviceAsync(CancellationToken ct = default) =>
-            Task.FromResult((true, "/dev/video2", (string?)null));
+
+        public Task<(bool Success, string DevicePath, string? Error)> EnsureVirtualDeviceAsync(
+            CancellationToken ct = default
+        ) => Task.FromResult((true, "/dev/video2", (string?)null));
     }
 
     private sealed class NullSink : IVideoSink
     {
         public bool IsOpen { get; private set; }
         public string DevicePath { get; private set; } = string.Empty;
+
         public bool Open(string devicePath, int width, int height, double fps, out string? error)
         {
             error = null;
@@ -47,8 +57,11 @@ public sealed partial class ViewModelAndLocalizationTests
             DevicePath = devicePath;
             return true;
         }
+
         public bool WriteFrame(ReadOnlySpan<byte> yuv420) => true;
+
         public void Close() => IsOpen = false;
+
         public void Dispose() => Close();
     }
 
@@ -81,7 +94,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         vm.SetZoom(100.0);
         Assert.Equal(vm.ZoomMax, vm.Zoom, 3);
@@ -143,7 +157,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         Assert.Equal("Priority: balanced", vm.PriorityHintText);
         vm.TargetFps = 60;
@@ -169,10 +184,18 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         vm.IsStreaming = true;
-        var probedDefault = new CameraInfo("0", "back", "4000x3000", 0.5, 25.0, "#0 · Back (4000x3000)");
+        var probedDefault = new CameraInfo(
+            "0",
+            "back",
+            "4000x3000",
+            0.5,
+            25.0,
+            "#0 · Back (4000x3000)"
+        );
         vm.Cameras.Add(probedDefault);
         vm.SelectedCamera = probedDefault;
 
@@ -186,19 +209,25 @@ public sealed partial class ViewModelAndLocalizationTests
     [Fact]
     public void ThemeTomlParserSupportsAliasesAndLightMode()
     {
-        string temp = Path.Combine(Path.GetTempPath(), "slabcam-theme-" + Guid.NewGuid().ToString("N"));
+        string temp = Path.Combine(
+            Path.GetTempPath(),
+            "slabcam-theme-" + Guid.NewGuid().ToString("N")
+        );
         try
         {
             Directory.CreateDirectory(temp);
             string colorsPath = Path.Combine(temp, "colors.toml");
-            File.WriteAllText(colorsPath, """
+            File.WriteAllText(
+                colorsPath,
+                """
                 mode = "light"
                 theme_type = "dark"
                 accent = "#112233"
                 bg = #fafafa # paper
                 foreground = '#202020'
                 color1 = "#aa0000"
-                """);
+                """
+            );
 
             ThemePalette p = OmarchyThemeService.ReadThemeColors(colorsPath, radius: 6);
             Assert.Equal(Avalonia.Media.Color.Parse("#112233"), p.Accent);
@@ -227,15 +256,28 @@ public sealed partial class ViewModelAndLocalizationTests
         foreach (KeyValuePair<string, string> kv in en)
         {
             Assert.Equal(kv.Key, kv.Value);
-            Assert.True(da.TryGetValue(kv.Key, out string? translated) && !string.IsNullOrWhiteSpace(translated),
-                $"Missing Danish translation for '{kv.Key}'");
+            Assert.True(
+                da.TryGetValue(kv.Key, out string? translated)
+                    && !string.IsNullOrWhiteSpace(translated),
+                $"Missing Danish translation for '{kv.Key}'"
+            );
 
-            string[] enPlaceholders = PlaceholderRegex().Matches(kv.Key).Select(m => m.Value).Order().ToArray();
-            string[] daPlaceholders = PlaceholderRegex().Matches(translated).Select(m => m.Value).Order().ToArray();
+            string[] enPlaceholders = PlaceholderRegex()
+                .Matches(kv.Key)
+                .Select(m => m.Value)
+                .Order()
+                .ToArray();
+            string[] daPlaceholders = PlaceholderRegex()
+                .Matches(translated)
+                .Select(m => m.Value)
+                .Order()
+                .ToArray();
             Assert.Equal(enPlaceholders, daPlaceholders);
         }
 
-        string appDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam"));
+        string appDir = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam")
+        );
         if (Directory.Exists(appDir))
         {
             HashSet<string> referencedKeys = new(StringComparer.Ordinal);
@@ -250,35 +292,62 @@ public sealed partial class ViewModelAndLocalizationTests
                 Assert.True(en.ContainsKey(key), $"Missing key '{key}' from en.json");
 
             // Also verify LocalizationService strongly-typed XAML properties resolve cleanly.
-            foreach (string propName in new[]
-            {
-                nameof(LocalizationService.AppTitle), nameof(LocalizationService.Cropped),
-                nameof(LocalizationService.Spinning), nameof(LocalizationService.Uw),
-                nameof(LocalizationService.Tele), nameof(LocalizationService.LockCropRatio),
-                nameof(LocalizationService.ResetCrop), nameof(LocalizationService.DeviceAndCamera),
-                nameof(LocalizationService.NoPhoneDetected), nameof(LocalizationService.Refresh),
-                nameof(LocalizationService.DefaultBack), nameof(LocalizationService.LiveControls),
-                nameof(LocalizationService.Instant), nameof(LocalizationService.Zoom),
-                nameof(LocalizationService.Torch), nameof(LocalizationService.Mirror),
-                nameof(LocalizationService.Flip180), nameof(LocalizationService.SpinThatShit),
-                nameof(LocalizationService.Obamified), nameof(LocalizationService.ObamifyTooltip),
-                nameof(LocalizationService.ObamifyCredit), nameof(LocalizationService.ObamaStrength),
-                nameof(LocalizationService.ObamaStrengthTooltip), nameof(LocalizationService.ChooseTarget),
-                nameof(LocalizationService.ResetTargetTooltip), nameof(LocalizationService.CropTargetTitle),
-                nameof(LocalizationService.CropTargetHint), nameof(LocalizationService.Reset),
-                nameof(LocalizationService.Cancel), nameof(LocalizationService.UseTarget),
-                nameof(LocalizationService.VideoOutput), nameof(LocalizationService.Orientation),
-                nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
-                nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),
-                nameof(LocalizationService.Resolution), nameof(LocalizationService.FrameRate),
-                nameof(LocalizationService.Bitrate), nameof(LocalizationService.Codec),
-                nameof(LocalizationService.FunEffects), nameof(LocalizationService.Shortcuts),
-            })
+            foreach (
+                string propName in new[]
+                {
+                    nameof(LocalizationService.AppTitle),
+                    nameof(LocalizationService.Cropped),
+                    nameof(LocalizationService.Spinning),
+                    nameof(LocalizationService.Uw),
+                    nameof(LocalizationService.Tele),
+                    nameof(LocalizationService.LockCropRatio),
+                    nameof(LocalizationService.ResetCrop),
+                    nameof(LocalizationService.DeviceAndCamera),
+                    nameof(LocalizationService.NoPhoneDetected),
+                    nameof(LocalizationService.Refresh),
+                    nameof(LocalizationService.DefaultBack),
+                    nameof(LocalizationService.LiveControls),
+                    nameof(LocalizationService.Instant),
+                    nameof(LocalizationService.Zoom),
+                    nameof(LocalizationService.Torch),
+                    nameof(LocalizationService.Mirror),
+                    nameof(LocalizationService.Flip180),
+                    nameof(LocalizationService.SpinThatShit),
+                    nameof(LocalizationService.Obamified),
+                    nameof(LocalizationService.ObamifyTooltip),
+                    nameof(LocalizationService.ObamifyCredit),
+                    nameof(LocalizationService.ObamaStrength),
+                    nameof(LocalizationService.ObamaStrengthTooltip),
+                    nameof(LocalizationService.ChooseTarget),
+                    nameof(LocalizationService.ResetTargetTooltip),
+                    nameof(LocalizationService.CropTargetTitle),
+                    nameof(LocalizationService.CropTargetHint),
+                    nameof(LocalizationService.Reset),
+                    nameof(LocalizationService.Cancel),
+                    nameof(LocalizationService.UseTarget),
+                    nameof(LocalizationService.VideoOutput),
+                    nameof(LocalizationService.Orientation),
+                    nameof(LocalizationService.Landscape),
+                    nameof(LocalizationService.Portrait),
+                    nameof(LocalizationService.AspectRatio),
+                    nameof(LocalizationService.Native),
+                    nameof(LocalizationService.Resolution),
+                    nameof(LocalizationService.FrameRate),
+                    nameof(LocalizationService.Bitrate),
+                    nameof(LocalizationService.Codec),
+                    nameof(LocalizationService.FunEffects),
+                    nameof(LocalizationService.Shortcuts),
+                }
+            )
             {
                 using var loc = new LocalizationService("en");
-                string? val = typeof(LocalizationService).GetProperty(propName)?.GetValue(loc) as string;
+                string? val =
+                    typeof(LocalizationService).GetProperty(propName)?.GetValue(loc) as string;
                 Assert.False(string.IsNullOrEmpty(val), $"Empty LocalizationService.{propName}");
-                Assert.True(en.ContainsKey(val!), $"Property {propName} value '{val}' missing from en.json");
+                Assert.True(
+                    en.ContainsKey(val!),
+                    $"Property {propName} value '{val}' missing from en.json"
+                );
             }
         }
     }
@@ -286,7 +355,10 @@ public sealed partial class ViewModelAndLocalizationTests
     [Fact]
     public void DisposeIsIdempotentForThemeServiceLocalizationAndViewModel()
     {
-        string temp = Path.Combine(Path.GetTempPath(), "slabcam-dispose-" + Guid.NewGuid().ToString("N"));
+        string temp = Path.Combine(
+            Path.GetTempPath(),
+            "slabcam-dispose-" + Guid.NewGuid().ToString("N")
+        );
         try
         {
             Directory.CreateDirectory(temp);
@@ -307,7 +379,8 @@ public sealed partial class ViewModelAndLocalizationTests
                 obamify,
                 loc,
                 new NullSink(),
-                autoProbe: false);
+                autoProbe: false
+            );
 
             vm.Dispose();
             vm.Dispose();
@@ -329,10 +402,18 @@ public sealed partial class ViewModelAndLocalizationTests
         Avalonia.Rect portrait = TargetImageProcessor.ComputeInitialSquareCrop(600, 1000);
         Assert.Equal(new Avalonia.Rect(0, 200, 600, 600), portrait);
 
-        Avalonia.Rect clamped = TargetImageProcessor.ClampSquareCrop(new Avalonia.Rect(-50, 900, 300, 300), 1000, 1000);
+        Avalonia.Rect clamped = TargetImageProcessor.ClampSquareCrop(
+            new Avalonia.Rect(-50, 900, 300, 300),
+            1000,
+            1000
+        );
         Assert.Equal(new Avalonia.Rect(0, 700, 300, 300), clamped);
 
-        Avalonia.Rect tooBig = TargetImageProcessor.ClampSquareCrop(new Avalonia.Rect(100, 100, 2000, 2000), 500, 400);
+        Avalonia.Rect tooBig = TargetImageProcessor.ClampSquareCrop(
+            new Avalonia.Rect(100, 100, 2000, 2000),
+            500,
+            400
+        );
         Assert.Equal(new Avalonia.Rect(100, 0, 400, 400), tooBig);
     }
 
@@ -351,7 +432,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         Assert.False(vm.HasCustomObamifyTarget);
         Assert.Equal("Target: Obama", vm.ObamifyTargetLabel);
@@ -389,7 +471,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         vm.IsStreaming = true;
         vm.StreamWidth = 1920;
@@ -397,7 +480,10 @@ public sealed partial class ViewModelAndLocalizationTests
         vm.LiveFps = 30;
         vm.LiveBandwidthMbps = 15.84;
 
-        Assert.Equal("LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 1.0x · /dev/video2", vm.StatusPillText);
+        Assert.Equal(
+            "LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 1.0x · /dev/video2",
+            vm.StatusPillText
+        );
     }
 
     [Fact]
@@ -444,7 +530,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: false);
+            autoProbe: false
+        );
 
         Assert.False(vm.ShowFunEffects);
         vm.ShowFunEffects = true;
@@ -485,7 +572,8 @@ public sealed partial class ViewModelAndLocalizationTests
                 new HighSpeedCameraMode(new FrameDimensions(1920, 1080), [120, 240]),
                 new HighSpeedCameraMode(new FrameDimensions(1280, 720), [120, 240]),
             ],
-            SupportedFps: [15, 24, 30, 60]);
+            SupportedFps: [15, 24, 30, 60]
+        );
 
         var frontCam = new CameraInfo(
             "1",
@@ -505,10 +593,17 @@ public sealed partial class ViewModelAndLocalizationTests
                 new FrameDimensions(1280, 720),
             ],
             HighSpeedModes: null,
-            SupportedFps: [15, 24, 30, 60]);
+            SupportedFps: [15, 24, 30, 60]
+        );
 
         var usbPhone = new DeviceInfo("USB123", "device", "Pixel 11", false, "Pixel 11 (USB)");
-        var wifiPhone = new DeviceInfo("WIFI456:5555", "device", "Pixel 11", true, "Pixel 11 (Wi-Fi)");
+        var wifiPhone = new DeviceInfo(
+            "WIFI456:5555",
+            "device",
+            "Pixel 11",
+            true,
+            "Pixel 11 (Wi-Fi)"
+        );
 
         var fakeDiscovery = new FakeDiscoveryService
         {
@@ -528,7 +623,8 @@ public sealed partial class ViewModelAndLocalizationTests
             obamify,
             loc,
             new NullSink(),
-            autoProbe: true);
+            autoProbe: true
+        );
 
         // Simulate Avalonia ComboBox clearing SelectedItem when ItemsSource emits Reset on Clear().
         vm.Devices.CollectionChanged += (_, _) =>
@@ -542,8 +638,10 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal("USB123", vm.SelectedDevice?.Serial);
         Assert.Equal("0", vm.SelectedCamera?.Id);
         Assert.Equal("1920x1080", vm.ResolutionPreset);
-        Assert.Equal(["3840x2160", "2688x1512", "1920x1080", "1280x720"],
-            vm.ResolutionOptions.Select(o => o.Key).ToArray());
+        Assert.Equal(
+            ["3840x2160", "2688x1512", "1920x1080", "1280x720"],
+            vm.ResolutionOptions.Select(o => o.Key).ToArray()
+        );
         Assert.Equal([0, 15, 24, 30, 60, 120, 240], vm.FpsOptions.Select(o => o.Value).ToArray());
 
         // Switching AspectRatio to 1:1 exposes only real 1:1 sizes.

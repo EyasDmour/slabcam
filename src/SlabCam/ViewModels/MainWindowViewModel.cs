@@ -4,18 +4,20 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using SlabCam.Services;
 using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
 using SlabCam.Platform;
+using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
 
 namespace SlabCam.ViewModels;
 
 public sealed record PresetOption(string Key, string Label);
+
 public sealed record IntOption(int Value, string Label);
+
 public sealed record ShortcutRow(string Keys, string Description);
 
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
@@ -49,7 +51,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         LocalizationService loc,
         IVideoSink? sink = null,
         Action<Action>? dispatchToUi = null,
-        bool autoProbe = true)
+        bool autoProbe = true
+    )
     {
         _discovery = discovery;
         _virtualSetup = virtualSetup;
@@ -67,11 +70,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _session.StreamError += OnSessionError;
         _session.LiveFpsChanged += fps => _dispatch(() => LiveFps = fps);
         _session.LiveBandwidthMbpsChanged += mbps => _dispatch(() => LiveBandwidthMbps = mbps);
-        _session.ZoomSynced += z => _dispatch(() =>
-        {
-            if (Math.Abs(Zoom - z) > 0.01)
-                SetZoomInternal(z, sendToWorker: false);
-        });
+        _session.ZoomSynced += z =>
+            _dispatch(() =>
+            {
+                if (Math.Abs(Zoom - z) > 0.01)
+                    SetZoomInternal(z, sendToWorker: false);
+            });
         _session.PreviewFrameReady += (bgra, dims) =>
         {
             PreviewFrame?.Invoke(bgra, dims);
@@ -112,12 +116,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial CameraInfo? SelectedCamera { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStreamingOrStarting), nameof(StreamButtonText), nameof(ShowCropOverlay), nameof(StatusPillText))]
+    [NotifyPropertyChangedFor(
+        nameof(IsStreamingOrStarting),
+        nameof(StreamButtonText),
+        nameof(ShowCropOverlay),
+        nameof(StatusPillText)
+    )]
     [NotifyCanExecuteChangedFor(nameof(SpinThatShitCommand), nameof(ToggleObamifyCommand))]
     public partial bool IsStreaming { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStreamingOrStarting), nameof(StreamButtonText), nameof(ViewfinderTitle), nameof(StatusPillText))]
+    [NotifyPropertyChangedFor(
+        nameof(IsStreamingOrStarting),
+        nameof(StreamButtonText),
+        nameof(ViewfinderTitle),
+        nameof(StatusPillText)
+    )]
     public partial bool IsStarting { get; set; }
 
     [ObservableProperty]
@@ -145,11 +159,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial double LiveBandwidthMbps { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ZoomSliderPosition), nameof(ZoomLabelText), nameof(StatusPillText), nameof(IsUwHighlighted), nameof(IsOneXHighlighted), nameof(IsTeleHighlighted))]
+    [NotifyPropertyChangedFor(
+        nameof(ZoomSliderPosition),
+        nameof(ZoomLabelText),
+        nameof(StatusPillText),
+        nameof(IsUwHighlighted),
+        nameof(IsOneXHighlighted),
+        nameof(IsTeleHighlighted)
+    )]
     public partial double Zoom { get; set; } = 1.0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ZoomSliderPosition), nameof(HasUltrawide), nameof(IsUwHighlighted))]
+    [NotifyPropertyChangedFor(
+        nameof(ZoomSliderPosition),
+        nameof(HasUltrawide),
+        nameof(IsUwHighlighted)
+    )]
     public partial double ZoomMin { get; set; } = 0.6;
 
     [ObservableProperty]
@@ -188,9 +213,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool HasCustomObamifyTarget => !string.IsNullOrEmpty(CustomObamifyTargetName);
 
-    public string ObamifyTargetLabel => _loc.Format("Target: %1", CustomObamifyTargetName ?? _loc["Obama"]);
+    public string ObamifyTargetLabel =>
+        _loc.Format("Target: %1", CustomObamifyTargetName ?? _loc["Obama"]);
 
-    public string ObamaStrengthText => $"{(ObamaStrength * 100.0).ToString("F0", CultureInfo.InvariantCulture)}%";
+    public string ObamaStrengthText =>
+        $"{(ObamaStrength * 100.0).ToString("F0", CultureInfo.InvariantCulture)}%";
 
     partial void OnObamaStrengthChanged(double value)
     {
@@ -215,7 +242,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial bool CropLockAspect { get; set; } = true;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowCropOverlay), nameof(ViewfinderTitle), nameof(ViewfinderHint))]
+    [NotifyPropertyChangedFor(
+        nameof(ShowCropOverlay),
+        nameof(ViewfinderTitle),
+        nameof(ViewfinderHint)
+    )]
     public partial bool HasFrame { get; set; }
 
     [ObservableProperty]
@@ -316,20 +347,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
     private string _videoCodec = "h264";
 
-    public string PriorityHintText => VideoPresets.ResolvePriority(TargetFps, BitrateMbps) switch
-    {
-        StreamPriority.FrameRate => _loc["Priority: frame rate"],
-        StreamPriority.Quality => _loc["Priority: quality"],
-        StreamPriority.Manual => _loc["Priority: manual"],
-        _ => _loc["Priority: balanced"],
-    };
+    public string PriorityHintText =>
+        VideoPresets.ResolvePriority(TargetFps, BitrateMbps) switch
+        {
+            StreamPriority.FrameRate => _loc["Priority: frame rate"],
+            StreamPriority.Quality => _loc["Priority: quality"],
+            StreamPriority.Manual => _loc["Priority: manual"],
+            _ => _loc["Priority: balanced"],
+        };
 
     public string AppVersion { get; } = GetAppVersion();
 
     private static string GetAppVersion()
     {
-        string? informationalVersion = typeof(MainWindowViewModel).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string? informationalVersion = typeof(MainWindowViewModel)
+            .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
         return string.IsNullOrWhiteSpace(informationalVersion)
             ? "vunknown"
             : $"v{informationalVersion.Split('+', 2)[0]}";
@@ -357,28 +390,34 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsOneXHighlighted => Math.Abs(Zoom - 1.0) < 0.12;
     public bool IsTeleHighlighted => Math.Abs(Zoom - 5.0) < 0.4;
 
-    public string StreamButtonText => IsStreaming
-        ? _loc["Stop"]
-        : (IsStarting ? _loc["Starting…"] : _loc["Start"]);
+    public string StreamButtonText =>
+        IsStreaming ? _loc["Stop"] : (IsStarting ? _loc["Starting…"] : _loc["Start"]);
 
-    public string ViewfinderTitle => IsStarting
-        ? _loc["Connecting to phone camera…"]
-        : _loc["SlabCam Viewfinder"];
+    public string ViewfinderTitle =>
+        IsStarting ? _loc["Connecting to phone camera…"] : _loc["SlabCam Viewfinder"];
 
-    public string ViewfinderHint => Devices.Count == 0
-        ? _loc["Connect an unlocked Android 12+ phone via USB or wireless ADB, then press Start."]
-        : _loc.Format("Click and drag on the live feed to crop before streaming to %1.",
-            string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice);
+    public string ViewfinderHint =>
+        Devices.Count == 0
+            ? _loc[
+                "Connect an unlocked Android 12+ phone via USB or wireless ADB, then press Start."
+            ]
+            : _loc.Format(
+                "Click and drag on the live feed to crop before streaming to %1.",
+                string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice
+            );
 
-    public string StatusPillText => IsStreaming
-        ? _loc.Format("LIVE · %1×%2 · %3 fps · %4 · %5x · %6",
-            StreamWidth,
-            StreamHeight,
-            LiveFps.ToString("F0", CultureInfo.InvariantCulture),
-            FormatBandwidth(LiveBandwidthMbps),
-            Zoom.ToString("F1", CultureInfo.InvariantCulture),
-            VirtualDevice)
-        : _loc["Starting…"];
+    public string StatusPillText =>
+        IsStreaming
+            ? _loc.Format(
+                "LIVE · %1×%2 · %3 fps · %4 · %5x · %6",
+                StreamWidth,
+                StreamHeight,
+                LiveFps.ToString("F0", CultureInfo.InvariantCulture),
+                FormatBandwidth(LiveBandwidthMbps),
+                Zoom.ToString("F1", CultureInfo.InvariantCulture),
+                VirtualDevice
+            )
+            : _loc["Starting…"];
 
     internal static string FormatBandwidth(double mbps)
     {
@@ -461,7 +500,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsStarting = true;
-        DiagLog.Info("ViewModel", $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} portrait={Portrait}");
+        DiagLog.Info(
+            "ViewModel",
+            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} portrait={Portrait}"
+        );
         (bool ok, string devPath, string? err) = await _virtualSetup.EnsureVirtualDeviceAsync();
         if (!IsStarting)
             return;
@@ -477,7 +519,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         VirtualDevice = devPath;
         PushLiveTransform();
 
-        int mbps = VideoPresets.ResolveBitrateMbps(ResolutionPreset, TargetFps, BitrateMbps, SelectedDevice?.IsWireless ?? false);
+        int mbps = VideoPresets.ResolveBitrateMbps(
+            ResolutionPreset,
+            TargetFps,
+            BitrateMbps,
+            SelectedDevice?.IsWireless ?? false
+        );
         int orient = Portrait ? (SelectedCameraFacing == "front" ? 270 : 90) : 0;
         var config = new StreamConfig(
             Serial: serial,
@@ -496,17 +543,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ZoomMax: ZoomMax,
             InitialTorch: Torch,
             VideoCodec: VideoCodec,
-            VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps));
+            VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps)
+        );
 
-        AppLog.Info("ViewModel",
-            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} bitrateMbps={mbps} " +
-            $"codec={VideoCodec} priority={VideoPresets.ResolvePriority(TargetFps, BitrateMbps)} portrait={Portrait} cam={config.CameraId}");
+        AppLog.Info(
+            "ViewModel",
+            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} bitrateMbps={mbps} "
+                + $"codec={VideoCodec} priority={VideoPresets.ResolvePriority(TargetFps, BitrateMbps)} portrait={Portrait} cam={config.CameraId}"
+        );
         _session.Start(config);
     }
 
     public async Task StopStreamAsync()
     {
-        AppLog.Info("ViewModel", $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}");
+        AppLog.Info(
+            "ViewModel",
+            $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}"
+        );
         CancelRestartDebounce();
         if (_session.IsRunning)
             await _session.StopAsync();
@@ -530,7 +583,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             string? prevSerial = SelectedDevice?.Serial;
-            AppLog.Info("ViewModel", $"RefreshDevicesAsync start prevSelected={prevSerial ?? "<none>"} prevCam={SelectedCamera?.Id ?? "<none>"}");
+            AppLog.Info(
+                "ViewModel",
+                $"RefreshDevicesAsync start prevSelected={prevSerial ?? "<none>"} prevCam={SelectedCamera?.Id ?? "<none>"}"
+            );
             IReadOnlyList<DeviceInfo> list = await _discovery.ListDevicesAsync(ct);
 
             DeviceInfo? matchedCurrent = null;
@@ -544,9 +600,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 foreach (DeviceInfo raw in list)
                 {
                     string transport = _loc[raw.IsWireless ? "Wi-Fi" : "USB"];
-                    string label = raw.State == "device"
-                        ? $"{raw.Model} ({transport})"
-                        : $"{raw.Model} ({transport} - {raw.State})";
+                    string label =
+                        raw.State == "device"
+                            ? $"{raw.Model} ({transport})"
+                            : $"{raw.Model} ({transport} - {raw.State})";
                     DeviceInfo item = raw with { Label = label };
                     Devices.Add(item);
 
@@ -568,7 +625,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ViewfinderHint));
 
             string? newSerial = SelectedDevice?.Serial;
-            bool deviceActuallyChanged = !string.Equals(prevSerial, newSerial, StringComparison.Ordinal);
+            bool deviceActuallyChanged = !string.Equals(
+                prevSerial,
+                newSerial,
+                StringComparison.Ordinal
+            );
 
             if (deviceActuallyChanged)
             {
@@ -595,9 +656,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await RefreshCamerasAsync(SelectedDevice.Serial, ct);
             }
         }
-        catch (OperationCanceledException)
-        {
-        }
+        catch (OperationCanceledException) { }
         catch (FileNotFoundException)
         {
             ErrorText = _loc["Missing required tool: adb"];
@@ -609,7 +668,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void SelectPresetZoom(double targetZoom) => SetZoomInternal(targetZoom, sendToWorker: true);
+    public void SelectPresetZoom(double targetZoom) =>
+        SetZoomInternal(targetZoom, sendToWorker: true);
 
     [RelayCommand]
     public void StepZoom(bool zoomIn) =>
@@ -694,7 +754,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_suppressCameraChange || oldValue?.Id == newValue?.Id)
             return;
 
-        bool initialDefaultProbe = oldValue is null && newValue is not null && newValue.Facing == SelectedCameraFacing;
+        bool initialDefaultProbe =
+            oldValue is null && newValue is not null && newValue.Facing == SelectedCameraFacing;
         ApplySelectedCamera(newValue, triggerRestart: !initialDefaultProbe);
     }
 
@@ -705,8 +766,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     partial void OnMirrorChanged(bool value) => PushLiveTransform();
+
     partial void OnFlip180Changed(bool value) => PushLiveTransform();
+
     partial void OnPortraitChanged(bool value) => ScheduleRestartIfStreaming();
+
     partial void OnAspectRatioChanged(string value)
     {
         RebuildResolutionOptions();
@@ -772,10 +836,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                         "external" => _loc["External"],
                         _ => raw.Facing,
                     };
-                    Cameras.Add(raw with { Label = $"#{raw.Id} · {facingLabel} ({raw.MaxResolution})" });
+                    Cameras.Add(
+                        raw with
+                        {
+                            Label = $"#{raw.Id} · {facingLabel} ({raw.MaxResolution})",
+                        }
+                    );
                 }
 
-                CameraInfo? match = prevId is not null ? Cameras.FirstOrDefault(c => c.Id == prevId) : null;
+                CameraInfo? match = prevId is not null
+                    ? Cameras.FirstOrDefault(c => c.Id == prevId)
+                    : null;
                 chosen = match ?? Cameras[0];
                 SelectedCamera = chosen;
             }
@@ -785,12 +856,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             bool initialDefaultProbe = prevId is null && chosen.Facing == SelectedCameraFacing;
-            bool triggerRestart = !initialDefaultProbe && !string.Equals(prevId, chosen.Id, StringComparison.Ordinal);
+            bool triggerRestart =
+                !initialDefaultProbe && !string.Equals(prevId, chosen.Id, StringComparison.Ordinal);
             ApplySelectedCamera(chosen, triggerRestart);
         }
-        catch (OperationCanceledException)
-        {
-        }
+        catch (OperationCanceledException) { }
         catch
         {
             // Keep default camera when probing fails.
@@ -868,11 +938,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         SelectedResolution = null;
         ResolutionOptions.Clear();
 
-        IReadOnlyList<FrameDimensions> hwSizes = VideoPresets.FilterSizesForAspectAndFps(SelectedCamera, AspectRatio, _targetFps);
+        IReadOnlyList<FrameDimensions> hwSizes = VideoPresets.FilterSizesForAspectAndFps(
+            SelectedCamera,
+            AspectRatio,
+            _targetFps
+        );
         if (hwSizes.Count > 0)
         {
             foreach (FrameDimensions d in hwSizes)
-                ResolutionOptions.Add(new(VideoPresets.FormatExactSizeKey(d), VideoPresets.FormatExactSizeLabel(d)));
+                ResolutionOptions.Add(
+                    new(VideoPresets.FormatExactSizeKey(d), VideoPresets.FormatExactSizeLabel(d))
+                );
         }
         else
         {
@@ -884,14 +960,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ResolutionOptions.Add(new("480p", "480p"));
         }
 
-        string bestKey = VideoPresets.SelectBestResolutionKey(ResolutionOptions.Select(o => o.Key).ToList(), _resolutionPreset);
+        string bestKey = VideoPresets.SelectBestResolutionKey(
+            ResolutionOptions.Select(o => o.Key).ToList(),
+            _resolutionPreset
+        );
         if (!string.Equals(_resolutionPreset, bestKey, StringComparison.Ordinal))
         {
             _resolutionPreset = bestKey;
             OnPropertyChanged(nameof(ResolutionPreset));
         }
 
-        SelectedResolution = ResolutionOptions.FirstOrDefault(o => o.Key == _resolutionPreset) ?? ResolutionOptions[0];
+        SelectedResolution = ResolutionOptions.FirstOrDefault(o => o.Key == _resolutionPreset)
+            ?? ResolutionOptions[0];
     }
 
     private void RebuildLocalizedOptions()
@@ -910,14 +990,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BitrateOptions.Add(new(16, "16 Mbps"));
             BitrateOptions.Add(new(24, "24 Mbps"));
             BitrateOptions.Add(new(40, "40 Mbps"));
-            SelectedBitrate = BitrateOptions.FirstOrDefault(o => o.Value == _bitrateMbps) ?? BitrateOptions[0];
+            SelectedBitrate = BitrateOptions.FirstOrDefault(o => o.Value == _bitrateMbps)
+                ?? BitrateOptions[0];
 
             SelectedCodec = null;
             CodecOptions.Clear();
             CodecOptions.Add(new("h264", "H.264"));
             CodecOptions.Add(new("h265", "H.265"));
             CodecOptions.Add(new("av1", "AV1"));
-            SelectedCodec = CodecOptions.FirstOrDefault(o => o.Key == _videoCodec) ?? CodecOptions[0];
+            SelectedCodec = CodecOptions.FirstOrDefault(o => o.Key == _videoCodec)
+                ?? CodecOptions[0];
 
             ShortcutItems.Clear();
             ShortcutItems.Add(new("Space", _loc["Start or stop webcam"]));
@@ -984,48 +1066,49 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     }
                 });
             }
-            catch (OperationCanceledException)
-            {
-            }
+            catch (OperationCanceledException) { }
         });
     }
 
-    private void OnSessionStarted(FrameDimensions dims) => _dispatch(() =>
-    {
-        AppLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
-        IsStarting = false;
-        IsStreaming = true;
-        StreamWidth = dims.Width;
-        StreamHeight = dims.Height;
-    });
-
-    private void OnSessionStopped() => _dispatch(async () =>
-    {
-        AppLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
-        IsStarting = false;
-        IsStreaming = false;
-        StreamWidth = 0;
-        StreamHeight = 0;
-        LiveFps = 0.0;
-        LiveBandwidthMbps = 0.0;
-        IsSpinning = false;
-        IsObamified = false;
-        HasFrame = false;
-        PreviewCleared?.Invoke();
-
-        if (_pendingRestart)
+    private void OnSessionStarted(FrameDimensions dims) =>
+        _dispatch(() =>
         {
-            _pendingRestart = false;
-            await StartStreamAsync();
-        }
-    });
+            AppLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
+            IsStarting = false;
+            IsStreaming = true;
+            StreamWidth = dims.Width;
+            StreamHeight = dims.Height;
+        });
 
-    private void OnSessionError(string message) => _dispatch(() =>
-    {
-        AppLog.Error("ViewModel", $"OnSessionError: {message}");
-        _pendingRestart = false;
-        ErrorText = message;
-    });
+    private void OnSessionStopped() =>
+        _dispatch(async () =>
+        {
+            AppLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
+            IsStarting = false;
+            IsStreaming = false;
+            StreamWidth = 0;
+            StreamHeight = 0;
+            LiveFps = 0.0;
+            LiveBandwidthMbps = 0.0;
+            IsSpinning = false;
+            IsObamified = false;
+            HasFrame = false;
+            PreviewCleared?.Invoke();
+
+            if (_pendingRestart)
+            {
+                _pendingRestart = false;
+                await StartStreamAsync();
+            }
+        });
+
+    private void OnSessionError(string message) =>
+        _dispatch(() =>
+        {
+            AppLog.Error("ViewModel", $"OnSessionError: {message}");
+            _pendingRestart = false;
+            ErrorText = message;
+        });
 
     private void CancelProbe()
     {

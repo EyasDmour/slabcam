@@ -17,13 +17,26 @@ internal static class V4l2Abi
     [StructLayout(LayoutKind.Explicit, Size = V4l2FormatSize)]
     internal struct V4l2Format
     {
-        [FieldOffset(0)] public uint Type;
-        [FieldOffset(8)] public uint Width;
-        [FieldOffset(12)] public uint Height;
-        [FieldOffset(16)] public uint PixelFormat;
-        [FieldOffset(20)] public uint Field;
-        [FieldOffset(24)] public uint BytesPerLine;
-        [FieldOffset(28)] public uint SizeImage;
+        [FieldOffset(0)]
+        public uint Type;
+
+        [FieldOffset(8)]
+        public uint Width;
+
+        [FieldOffset(12)]
+        public uint Height;
+
+        [FieldOffset(16)]
+        public uint PixelFormat;
+
+        [FieldOffset(20)]
+        public uint Field;
+
+        [FieldOffset(24)]
+        public uint BytesPerLine;
+
+        [FieldOffset(28)]
+        public uint SizeImage;
     }
 }
 
@@ -82,15 +95,20 @@ public sealed partial class V4l2VideoSink : IVideoSink
         return fallbackPhoneCamera;
     }
 
-    public static int FindFreeVideoNumber(string devRoot = "/dev", string sysfsRoot = "/sys/class/video4linux")
+    public static int FindFreeVideoNumber(
+        string devRoot = "/dev",
+        string sysfsRoot = "/sys/class/video4linux"
+    )
     {
         for (int nr = 2; nr <= 63; nr++)
         {
             string suffix = $"video{nr}";
-            if (!File.Exists(Path.Combine(devRoot, suffix)) &&
-                !Directory.Exists(Path.Combine(devRoot, suffix)) &&
-                !File.Exists(Path.Combine(sysfsRoot, suffix)) &&
-                !Directory.Exists(Path.Combine(sysfsRoot, suffix)))
+            if (
+                !File.Exists(Path.Combine(devRoot, suffix))
+                && !Directory.Exists(Path.Combine(devRoot, suffix))
+                && !File.Exists(Path.Combine(sysfsRoot, suffix))
+                && !Directory.Exists(Path.Combine(sysfsRoot, suffix))
+            )
             {
                 return nr;
             }
@@ -150,9 +168,10 @@ public sealed partial class V4l2VideoSink : IVideoSink
         {
             int err = Marshal.GetLastPInvokeError();
             SysClose(fd);
-            error = err == EBUSY
-                ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
-                : $"Failed to configure {devicePath} ({width}x{height}): errno {err}";
+            error =
+                err == EBUSY
+                    ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
+                    : $"Failed to configure {devicePath} ({width}x{height}): errno {err}";
             AppLog.Error("V4l2Sink", error);
             return false;
         }
@@ -160,8 +179,13 @@ public sealed partial class V4l2VideoSink : IVideoSink
         _fd = fd;
         _writeFailureLogged = false;
         DevicePath = devicePath;
-        AppLog.Info("V4l2Sink", string.Create(CultureInfo.InvariantCulture,
-            $"Open({devicePath}, {width}x{height} @{fps:F1}fps) ok fd={fd}"));
+        AppLog.Info(
+            "V4l2Sink",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"Open({devicePath}, {width}x{height} @{fps:F1}fps) ok fd={fd}"
+            )
+        );
         return true;
     }
 
@@ -185,7 +209,10 @@ public sealed partial class V4l2VideoSink : IVideoSink
                     if (!_writeFailureLogged)
                     {
                         _writeFailureLogged = true;
-                        AppLog.Error("V4l2Sink", $"WriteFrame failed on {DevicePath}: errno {err} len={yuv420.Length}");
+                        AppLog.Error(
+                            "V4l2Sink",
+                            $"WriteFrame failed on {DevicePath}: errno {err} len={yuv420.Length}"
+                        );
                     }
                     return false;
                 }
@@ -209,7 +236,12 @@ public sealed partial class V4l2VideoSink : IVideoSink
 
     public void Dispose() => Close();
 
-    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(
+        "libc",
+        EntryPoint = "open",
+        SetLastError = true,
+        StringMarshalling = StringMarshalling.Utf8
+    )]
     private static partial int SysOpen(string pathname, int flags);
 
     [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]

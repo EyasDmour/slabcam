@@ -8,13 +8,17 @@ public static class VideoSinkFactory
             return new WindowsMfVirtualCamSink();
         if (OperatingSystem.IsLinux())
             return new V4l2VideoSink();
-        throw new PlatformNotSupportedException("SlabCam virtual webcam output supports Linux (v4l2loopback) and Windows 11 (Media Foundation Virtual Camera).");
+        throw new PlatformNotSupportedException(
+            "SlabCam virtual webcam output supports Linux (v4l2loopback) and Windows 11 (Media Foundation Virtual Camera)."
+        );
     }
 
     public static string FindAvailableVirtualDevice()
     {
         if (OperatingSystem.IsWindows())
-            return WindowsVirtualCamInstaller.IsWindows11OrGreater() && WindowsVirtualCamInstaller.IsRegistered()
+            return
+                WindowsVirtualCamInstaller.IsWindows11OrGreater()
+                && WindowsVirtualCamInstaller.IsRegistered()
                 ? VirtualCamProtocol.FriendlyName
                 : string.Empty;
         if (OperatingSystem.IsLinux())
