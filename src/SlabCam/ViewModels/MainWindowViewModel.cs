@@ -35,6 +35,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _probeCts;
     private CancellationTokenSource? _restartDebounceCts;
     private string _scrcpyVersion = "5.0.1";
+
+    // Guard flags prevent Avalonia ComboBox SelectionChanged/CollectionChanged Reset events
+    // from clearing selections or triggering spurious stream restarts while updating lists.
     private bool _pendingRestart;
     private bool _suppressConfigRestart;
     private bool _suppressDeviceChange;
@@ -347,6 +350,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
     private string _videoCodec = "h264";
 
+    /// <summary>
+    /// Derives the displayed stream-priority mode from which setting is left on Auto.
+    /// </summary>
     public string PriorityHintText =>
         VideoPresets.ResolvePriority(TargetFps, BitrateMbps) switch
         {
@@ -500,10 +506,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsStarting = true;
-        DiagLog.Info(
-            "ViewModel",
-            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} portrait={Portrait}"
-        );
         (bool ok, string devPath, string? err) = await _virtualSetup.EnsureVirtualDeviceAsync();
         if (!IsStarting)
             return;
@@ -546,7 +548,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps)
         );
 
-        AppLog.Info(
+        DiagLog.Info(
             "ViewModel",
             $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} bitrateMbps={mbps} "
                 + $"codec={VideoCodec} priority={VideoPresets.ResolvePriority(TargetFps, BitrateMbps)} portrait={Portrait} cam={config.CameraId}"
@@ -556,7 +558,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task StopStreamAsync()
     {
-        AppLog.Info(
+        DiagLog.Info(
             "ViewModel",
             $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}"
         );
@@ -583,7 +585,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             string? prevSerial = SelectedDevice?.Serial;
-            AppLog.Info(
+            DiagLog.Info(
                 "ViewModel",
                 $"RefreshDevicesAsync start prevSelected={prevSerial ?? "<none>"} prevCam={SelectedCamera?.Id ?? "<none>"}"
             );
@@ -742,9 +744,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         if (_autoProbe && newValue is { State: "device" })
-            _ = RefreshCamerasAsync(newValue.Serial, CancellationToken.None);
+        {
+            CancelProbe();
+            _probeCts = new CancellationTokenSource();
+            _ = RefreshCamerasAsync(newValue.Serial, _probeCts.Token);
+        }
         else
+        {
             RebuildCameraDependentOptions();
+        }
 
         ScheduleRestartIfStreaming();
     }
@@ -1048,7 +1056,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!IsStreamingOrStarting)
             return;
 
-        AppLog.Info("ViewModel", $"ScheduleRestartIfStreaming caller={caller ?? "<unknown>"}");
+        DiagLog.Info("ViewModel", $"ScheduleRestartIfStreaming caller={caller ?? "<unknown>"}");
         CancelRestartDebounce();
         var cts = new CancellationTokenSource();
         _restartDebounceCts = cts;
@@ -1073,7 +1081,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionStarted(FrameDimensions dims) =>
         _dispatch(() =>
         {
-            AppLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
+            DiagLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
             IsStarting = false;
             IsStreaming = true;
             StreamWidth = dims.Width;
@@ -1083,7 +1091,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionStopped() =>
         _dispatch(async () =>
         {
-            AppLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
+            DiagLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
             IsStarting = false;
             IsStreaming = false;
             StreamWidth = 0;
@@ -1105,7 +1113,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionError(string message) =>
         _dispatch(() =>
         {
-            AppLog.Error("ViewModel", $"OnSessionError: {message}");
+            DiagLog.Error("ViewModel", $"OnSessionError: {message}");
             _pendingRestart = false;
             ErrorText = message;
         });

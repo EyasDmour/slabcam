@@ -130,6 +130,12 @@ public sealed class ViewfinderControl : Control
             ContentRect = ComputeContentRect(e.NewSize, _bitmap.PixelSize);
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        ClearFrame();
+    }
+
     private unsafe void FlushStagedFrame()
     {
         // Reset pending before reading the mailbox so concurrent producers never miss a wakeup.

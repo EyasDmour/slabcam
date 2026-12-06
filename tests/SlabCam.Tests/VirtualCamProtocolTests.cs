@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using SlabCam.Sinks;
-using SlabCam.Streaming;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -79,6 +78,7 @@ public sealed class VirtualCamProtocolTests
         }
         finally
         {
+            DiagLog.ResetForTests();
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
@@ -198,37 +198,5 @@ public sealed class VirtualCamProtocolTests
                 Assert.Equal(255, rgbPtr[3]);
             }
         }
-    }
-
-    [Fact]
-    public void SelectBetterServerErrorPreservesRootCauseOverStackTraceAndFrameWarnings()
-    {
-        string err = string.Empty;
-        string[] lines =
-        [
-            "[server] ERROR: Video encoding error",
-            "java.io.IOException: android.hardware.camera2.CameraAccessException: The system-wide limit for number of open cameras has been reached",
-            "at com.genymobile.scrcpy.video.CameraCapture.init(CameraCapture.java:126)",
-            "Caused by: android.hardware.camera2.CameraAccessException: The system-wide limit for number of open cameras has been reached, and more camera devices cannot be opened until previous instances are closed.",
-            "at java.lang.Thread.run(Thread.java:1571)",
-        ];
-
-        foreach (string line in lines)
-            err = StreamSession.SelectBetterServerError(err, line);
-
-        Assert.StartsWith("android.hardware.camera2.CameraAccessException:", err);
-        Assert.DoesNotContain("at java.lang.Thread.run", err);
-        Assert.True(StreamSession.IsTransientCameraBusyError(err));
-
-        string disconn = string.Empty;
-        disconn = StreamSession.SelectBetterServerError(
-            disconn,
-            "[server] WARN: Camera disconnected"
-        );
-        disconn = StreamSession.SelectBetterServerError(
-            disconn,
-            "[server] WARN: Camera capture failed: frame 1050"
-        );
-        Assert.Equal("[server] WARN: Camera disconnected", disconn);
     }
 }

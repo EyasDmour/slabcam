@@ -52,21 +52,21 @@ public sealed class MainWindow : Window
 
     // ---------------------------------------------------------------- build
 
-    private Control BuildTree()
+    private Grid BuildTree()
     {
         var root = new Grid();
 
-        Control main = BuildMainLayout();
+        Grid main = BuildMainLayout();
         root.Children.Add(main);
 
         // Help overlay sits on top of everything (same cell, added last).
-        Control help = BuildHelpOverlay();
+        Border help = BuildHelpOverlay();
         root.Children.Add(help);
 
         return root;
     }
 
-    private Control BuildMainLayout()
+    private Grid BuildMainLayout()
     {
         var columns = new Grid
         {
@@ -77,29 +77,29 @@ public sealed class MainWindow : Window
         // Left pane: error banner + live viewfinder + bottom controls.
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
 
-        Control banner = BuildErrorBanner();
+        Border banner = BuildErrorBanner();
         Grid.SetRow(banner, 0);
         left.Children.Add(banner);
 
-        Control viewfinder = BuildViewfinderArea();
+        Border viewfinder = BuildViewfinderArea();
         Grid.SetRow(viewfinder, 1);
         left.Children.Add(viewfinder);
 
-        Control lensBar = BuildLensBar();
+        Grid lensBar = BuildLensBar();
         Grid.SetRow(lensBar, 2);
         left.Children.Add(lensBar);
 
         Grid.SetColumn(left, 0);
         columns.Children.Add(left);
 
-        Control sidebar = BuildSidebar();
+        Border sidebar = BuildSidebar();
         Grid.SetColumn(sidebar, 2);
         columns.Children.Add(sidebar);
 
         return columns;
     }
 
-    private Control BuildErrorBanner()
+    private Border BuildErrorBanner()
     {
         var text = new TextBlock
         {
@@ -144,7 +144,7 @@ public sealed class MainWindow : Window
         return banner;
     }
 
-    private Control BuildViewfinderArea()
+    private Border BuildViewfinderArea()
     {
         var frame = new Border
         {
@@ -209,7 +209,7 @@ public sealed class MainWindow : Window
         return frame;
     }
 
-    private Control BuildIdleOverlay()
+    private static StackPanel BuildIdleOverlay()
     {
         var title = new TextBlock
         {
@@ -245,7 +245,7 @@ public sealed class MainWindow : Window
         return stack;
     }
 
-    private Control BuildStatusPill()
+    private Border BuildStatusPill()
     {
         var pill = new Border
         {
@@ -305,7 +305,7 @@ public sealed class MainWindow : Window
         return pill;
     }
 
-    private Control StatusDot(string visiblePath, string resourceKey)
+    private Border StatusDot(string visiblePath, string resourceKey)
     {
         var dot = new Border
         {
@@ -319,7 +319,7 @@ public sealed class MainWindow : Window
         return dot;
     }
 
-    private Control StatusBadge(string visiblePath, string textKey)
+    private TextBlock StatusBadge(string visiblePath, string textKey)
     {
         var badge = new TextBlock
         {
@@ -333,7 +333,7 @@ public sealed class MainWindow : Window
         return badge;
     }
 
-    private Control BuildLensBar()
+    private Grid BuildLensBar()
     {
         var bar = new Grid
         {
@@ -427,7 +427,7 @@ public sealed class MainWindow : Window
         return bar;
     }
 
-    private Control BuildSidebar()
+    private Border BuildSidebar()
     {
         var panel = new StackPanel { Margin = new Thickness(12, 10), Spacing = 5 };
 
@@ -483,7 +483,7 @@ public sealed class MainWindow : Window
         return sidebar;
     }
 
-    private Control BuildDevicePicker()
+    private static Grid BuildDevicePicker()
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto") };
 
@@ -518,7 +518,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildCameraPicker()
+    private static ComboBox BuildCameraPicker()
     {
         var cameras = new ComboBox { Classes = { "slab" }, Focusable = false };
         cameras.Bind(
@@ -541,7 +541,7 @@ public sealed class MainWindow : Window
         return cameras;
     }
 
-    private Control BuildLiveControlsHeader()
+    private StackPanel BuildLiveControlsHeader()
     {
         var header = new TextBlock
         {
@@ -577,7 +577,7 @@ public sealed class MainWindow : Window
         return row;
     }
 
-    private Control BuildZoomSlider()
+    private static Slider BuildZoomSlider()
     {
         var slider = new Slider
         {
@@ -595,7 +595,7 @@ public sealed class MainWindow : Window
         return slider;
     }
 
-    private Control BuildObamaStrength()
+    private StackPanel BuildObamaStrength()
     {
         var label = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.ObamaStrength)));
@@ -641,7 +641,7 @@ public sealed class MainWindow : Window
         return stack;
     }
 
-    private Control BuildTargetPicker()
+    private Grid BuildTargetPicker()
     {
         var label = new TextBlock
         {
@@ -687,7 +687,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildOrientationToggle()
+    private Grid BuildOrientationToggle()
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };
 
@@ -707,7 +707,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildAspectToggle()
+    private Grid BuildAspectToggle()
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*") };
 
@@ -745,7 +745,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildFunEffectsPanel()
+    private StackPanel BuildFunEffectsPanel()
     {
         var stack = new StackPanel { Spacing = 5 };
 
@@ -776,7 +776,7 @@ public sealed class MainWindow : Window
         return stack;
     }
 
-    private Control BuildVideoOptions()
+    private Grid BuildVideoOptions()
     {
         var grid = new Grid
         {
@@ -848,7 +848,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildOptionColumn(
+    private StackPanel BuildOptionColumn(
         int row,
         int column,
         string labelKey,
@@ -881,7 +881,7 @@ public sealed class MainWindow : Window
         return stack;
     }
 
-    private Control BuildHelpOverlay()
+    private Border BuildHelpOverlay()
     {
         var backdrop = new Border { Background = new SolidColorBrush(Color.Parse("#88000000")) };
         backdrop.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.IsHelpOpen)));
@@ -972,7 +972,7 @@ public sealed class MainWindow : Window
     private static Binding LocBinding(string key) =>
         new($"{nameof(MainWindowViewModel.Loc)}.{key}");
 
-    private Control SectionHeader(string key)
+    private TextBlock SectionHeader(string key)
     {
         var text = new TextBlock { FontSize = 13, FontWeight = FontWeight.Bold };
         text.Bind(TextBlock.TextProperty, LocBinding(key));
@@ -980,7 +980,7 @@ public sealed class MainWindow : Window
         return text;
     }
 
-    private Control InlineLabel(string key)
+    private TextBlock InlineLabel(string key)
     {
         var text = new TextBlock { FontSize = 12 };
         text.Bind(TextBlock.TextProperty, LocBinding(key));
@@ -988,7 +988,7 @@ public sealed class MainWindow : Window
         return text;
     }
 
-    private Control BuildLabeledValue(string labelKey, string valuePath)
+    private Grid BuildLabeledValue(string labelKey, string valuePath)
     {
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.TextProperty, LocBinding(labelKey));
@@ -1012,7 +1012,7 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private Control BuildToggleRow(string labelKey, string path)
+    private static Grid BuildToggleRow(string labelKey, string path)
     {
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         label.Bind(TextBlock.TextProperty, LocBinding(labelKey));

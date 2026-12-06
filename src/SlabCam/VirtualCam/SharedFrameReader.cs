@@ -66,6 +66,8 @@ internal sealed unsafe class SharedFrameReader : IDisposable
 
         VirtualCamSharedHeader* header = (VirtualCamSharedHeader*)_basePtr;
 
+        // Lock-free 3-slot seqlock read: snapshot FrameSeq before blitting and verify after
+        // Copying that the writer hasn't wrapped the 3-slot ring mid-copy (retry up to 2x).
         for (int attempt = 0; attempt < 2; attempt++)
         {
             uint magic = Volatile.Read(ref header->Magic);

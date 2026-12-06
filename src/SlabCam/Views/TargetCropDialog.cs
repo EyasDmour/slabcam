@@ -56,7 +56,7 @@ public sealed class TargetCropDialog : Window
         KeyDown += OnDialogKeyDown;
     }
 
-    private Control BuildContent(LocalizationService loc)
+    private Grid BuildContent(LocalizationService loc)
     {
         var title = new TextBlock { FontSize = 16, FontWeight = FontWeight.Bold };
         title.Bind(
@@ -117,7 +117,7 @@ public sealed class TargetCropDialog : Window
         return root;
     }
 
-    private Button SlabButton(
+    private static Button SlabButton(
         string contentKey,
         EventHandler<RoutedEventArgs> onClick,
         int column,

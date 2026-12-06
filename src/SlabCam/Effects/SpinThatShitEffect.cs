@@ -15,9 +15,9 @@ public sealed class SpinThatShitEffect(
 
     private bool _active;
     private long _startTimestamp;
-    private double _axisX = 0.0;
+    private double _axisX;
     private double _axisY = 1.0;
-    private double _axisZ = 0.0;
+    private double _axisZ;
 
     public string Id => "spin-that-shit";
     public string DisplayName => "Spin That Shit";

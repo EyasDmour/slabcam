@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using SlabCam.Models;
 using SlabCam.Platform;
-using SlabCam.Services;
 using SlabCam.Sinks;
 
 namespace SlabCam.Discovery;
@@ -74,7 +73,6 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             CultureInfo.InvariantCulture,
             $"adb devices -l found {devices.Count} device(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"
         );
-        AppLog.Info("AdbDiscovery", summary);
         DiagLog.Info("AdbDiscovery", summary);
         return devices;
     }
@@ -119,7 +117,6 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             CultureInfo.InvariantCulture,
             $"scrcpy --list-camera-sizes ({serial}) found {cameras.Count} camera(s), {totalSizes} size(s), {totalHs} high-speed mode(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"
         );
-        AppLog.Info("AdbDiscovery", summary);
         DiagLog.Info("AdbDiscovery", summary);
         return cameras;
     }
@@ -375,7 +372,6 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
                     CultureInfo.InvariantCulture,
                     $"Command timed out after {timeout.TotalSeconds:F1}s: {Path.GetFileName(exePath)} {string.Join(' ', args)}"
                 );
-                AppLog.Warn("AdbDiscovery", warning);
                 DiagLog.Warn("AdbDiscovery", warning);
             }
             throw;
@@ -385,7 +381,6 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             TryKill(proc);
             string warning =
                 $"Command failed ({Path.GetFileName(exePath)} {string.Join(' ', args)}): {ex.Message}";
-            AppLog.Warn("AdbDiscovery", warning);
             DiagLog.Warn("AdbDiscovery", warning);
             return string.Empty;
         }

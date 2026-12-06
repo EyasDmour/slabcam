@@ -40,7 +40,7 @@ SOFTWARE.
 - **Copyright:** Copyright (c) 2024-2026 Simon Mourier
 - **License:** MIT License
 
-SlabCam's Windows 11 Media Foundation virtual camera COM media source (`src/SlabCam.VirtualCam/`) uses the `DirectNAot.Extensions` NuGet package and adapts NativeAOT COM hosting patterns from `smourier/VCamNetSample` under the MIT License:
+SlabCam's Windows 11 Media Foundation virtual camera COM media source (`src/SlabCam/VirtualCam/`) uses the `DirectNAot.Extensions` NuGet package and adapts NativeAOT COM hosting patterns from `smourier/VCamNetSample` under the MIT License:
 
 ```text
 MIT License

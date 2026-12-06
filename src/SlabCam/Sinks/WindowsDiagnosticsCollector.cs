@@ -115,7 +115,7 @@ public static class WindowsDiagnosticsCollector
                     WriteCommandSection(sw, "ADB Devices", adb, ["devices", "-l"]);
             }
 
-            // 2. Include Frame Server, app, temp, and AppLog files from all supported locations.
+            // 2. Include Frame Server, app, temp, and LocalApplicationData log files.
             HashSet<string> added = new(StringComparer.OrdinalIgnoreCase);
             AddLogsFromDir(archive, VirtualCamProtocol.LogsDir, "logs", added);
             AddLogsFromDir(

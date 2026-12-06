@@ -1,7 +1,6 @@
 // Adapted from Spu7Nix/obamify (MIT License, Copyright (c) 2025 Spu7Nix)
 // https://github.com/Spu7Nix/obamify
 
-using SlabCam.Effects;
 using SlabCam.Models;
 
 namespace SlabCam.Effects;
@@ -15,7 +14,7 @@ public sealed class ObamifyEffect(
     ObamifyOptions? options = null,
     TimeProvider? timeProvider = null,
     bool runSolverSynchronously = false
-) : ITriggerableVideoEffect
+) : ITriggerableVideoEffect, IDisposable
 {
     private enum EffectPhase
     {
@@ -326,4 +325,6 @@ public sealed class ObamifyEffect(
         _solveCts?.Dispose();
         _solveCts = null;
     }
+
+    public void Dispose() => Reset();
 }

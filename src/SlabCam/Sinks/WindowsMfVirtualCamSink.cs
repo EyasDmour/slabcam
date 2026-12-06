@@ -339,6 +339,7 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
             return false;
         }
 
+        // Lock-free seqlock publish: commit NV12 payload to the slot before advancing FrameSeq.
         Thread.MemoryBarrier();
         _frameSeq = nextSeq;
         _sessionWritten++;

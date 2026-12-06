@@ -4,20 +4,20 @@ using System.Globalization;
 namespace SlabCam.VirtualCam;
 
 [GeneratedComClass]
-public partial class VirtualCamMediaStream
-    : IMFAttributes,
+public sealed partial class VirtualCamMediaStream
+    : MfAttributesBase,
         IRawMFMediaStream2,
         IRawMFMediaStream,
         IRawMFMediaEventGenerator,
         IKsControl,
         IDisposable
 {
+    // Frame Server holds up to ~10 samples in flight across client queues; 16 prevents starvation.
     private const uint NumAllocatorSamples = 16;
     private const uint CreateWaitableTimerManualReset = 0x00000001;
     private const uint CreateWaitableTimerHighResolution = 0x00000002;
     private const uint TimerAllAccess = 0x001F0003;
 
-    internal readonly MFAttributes Attributes;
     private readonly Lock _lock = new();
     private readonly VirtualCamMediaSource _source;
     private readonly SharedFrameReader _reader = new();
@@ -62,10 +62,10 @@ public partial class VirtualCamMediaStream
     private double _lastHeartbeatAgeMs;
 
     public VirtualCamMediaStream(VirtualCamMediaSource source, uint index)
+        : base(nameof(VirtualCamMediaStream))
     {
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
-        Attributes = new MFAttributes(nameof(VirtualCamMediaStream));
         SetRequiredStreamAttributes(Attributes.NativeObject, index);
 
         _queue = RawMfCom.CreateEventQueue();
@@ -358,33 +358,33 @@ public partial class VirtualCamMediaStream
         }
     }
 
-    public HRESULT BeginGetEvent(nint callback, nint state)
+    public HRESULT BeginGetEvent(nint pCallback, nint punkState)
     {
         lock (_lock)
         {
             return _queue is null
                 ? Constants.MF_E_SHUTDOWN
-                : _queue.Object.BeginGetEvent(callback, state);
+                : _queue.Object.BeginGetEvent(pCallback, punkState);
         }
     }
 
-    public HRESULT EndGetEvent(nint result, out nint evt)
+    public HRESULT EndGetEvent(nint pResult, out nint ppEvent)
     {
         lock (_lock)
         {
             if (_queue is null)
             {
-                evt = 0;
+                ppEvent = 0;
                 return Constants.MF_E_SHUTDOWN;
             }
-            HRESULT hr = _queue.Object.EndGetEvent(result, out evt);
+            HRESULT hr = _queue.Object.EndGetEvent(pResult, out ppEvent);
             if (!hr.IsError)
                 Interlocked.Increment(ref _statsEndEvents);
             return hr;
         }
     }
 
-    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out nint evt)
+    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS dwFlags, out nint ppEvent)
     {
         IComObject<IRawMFMediaEventQueue>? queue;
         lock (_lock)
@@ -393,45 +393,45 @@ public partial class VirtualCamMediaStream
         }
         if (queue is null)
         {
-            evt = 0;
+            ppEvent = 0;
             return Constants.MF_E_SHUTDOWN;
         }
-        return queue.Object.GetEvent((uint)flags, out evt);
+        return queue.Object.GetEvent((uint)dwFlags, out ppEvent);
     }
 
-    public HRESULT QueueEvent(uint type, in Guid extendedType, int hrStatus, nint value)
+    public HRESULT QueueEvent(uint met, in Guid guidExtendedType, int hrStatus, nint pvValue)
     {
         lock (_lock)
         {
             return _queue is null
                 ? Constants.MF_E_SHUTDOWN
-                : _queue.Object.QueueEventParamVar(type, extendedType, hrStatus, value);
+                : _queue.Object.QueueEventParamVar(met, guidExtendedType, hrStatus, pvValue);
         }
     }
 
-    public HRESULT GetMediaSource(out nint mediaSource)
+    public HRESULT GetMediaSource(out nint ppMediaSource)
     {
-        mediaSource = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(
+        ppMediaSource = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(
             _source,
             typeof(IRawMFMediaSource).GUID
         );
-        return mediaSource != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
+        return ppMediaSource != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
     }
 
-    public HRESULT GetStreamDescriptor(out nint streamDescriptor)
+    public HRESULT GetStreamDescriptor(out nint ppStreamDescriptor)
     {
         lock (_lock)
         {
             if (_descriptor is null)
             {
-                streamDescriptor = 0;
+                ppStreamDescriptor = 0;
                 return Constants.MF_E_SHUTDOWN;
             }
-            streamDescriptor =
+            ppStreamDescriptor =
                 DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFStreamDescriptor>(
                     _descriptor
                 );
-            return streamDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
+            return ppStreamDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
@@ -469,7 +469,7 @@ public partial class VirtualCamMediaStream
         }
     }
 
-    public unsafe HRESULT RequestSample(nint token)
+    public unsafe HRESULT RequestSample(nint pToken)
     {
         long t0 = Stopwatch.GetTimestamp();
         long frameDuration = 10_000_000L * _fpsDen / Math.Max(1u, _fpsNum);
@@ -508,6 +508,7 @@ public partial class VirtualCamMediaStream
                 HRESULT hrAlloc = _allocator.Object.AllocateSample(out var sampleRaw);
                 if (hrAlloc == Constants.MF_E_SAMPLEALLOCATOR_EMPTY)
                 {
+                    // Reclaim any finalized COM sample wrappers waiting on GC before giving up.
                     DiagLog.Warn(
                         "MediaStream",
                         $"AllocateSample returned MF_E_SAMPLEALLOCATOR_EMPTY at streamSample=#{_streamDeliveredSamples}; forcing GC and retrying once"
@@ -563,9 +564,9 @@ public partial class VirtualCamMediaStream
                     sample.Object.SetSampleTime(sampleTime).ThrowOnError();
                     sample.Object.SetSampleDuration(frameDuration).ThrowOnError();
 
-                    if (token != 0)
+                    if (pToken != 0)
                         sample
-                            .Object.SetUnknown(Constants.MFSampleExtension_Token, token)
+                            .Object.SetUnknown(Constants.MFSampleExtension_Token, pToken)
                             .ThrowOnError();
 
                     DirectN.Extensions.Com.ComObject.WithComInstance(sample, unk =>
@@ -600,7 +601,7 @@ public partial class VirtualCamMediaStream
                     waitMs,
                     blitMs,
                     totalMs,
-                    token,
+                    pToken,
                     sampleRefsAfterDispose
                 );
 
@@ -746,6 +747,7 @@ public partial class VirtualCamMediaStream
         out uint bufLen
     )
     {
+        // Prefer 2D surface lock so Frame Server strides/padding are honored, falling back to 1D.
         using var buffer2D = buffer.As<IMF2DBuffer2>();
         if (buffer2D is not null)
         {
@@ -851,6 +853,7 @@ public partial class VirtualCamMediaStream
             _ = SetEvent(_stopEvent);
     }
 
+    // Pace sample delivery with a high-res waitable timer so Stop/Shutdown wakes the wait immediately.
     private unsafe void WaitPacing(long remaining100Ns)
     {
         nint timer = _pacingTimer;
@@ -878,11 +881,11 @@ public partial class VirtualCamMediaStream
         _stopSignal.Dispose();
         nint timer = Interlocked.Exchange(ref _pacingTimer, 0);
         if (timer != 0)
-            _ = CloseHandle(timer);
+            _ = NativeMethods.CloseHandle(timer);
         nint stopEvt = Interlocked.Exchange(ref _stopEvent, 0);
         if (stopEvt != 0)
-            _ = CloseHandle(stopEvt);
-        Attributes.Dispose();
+            _ = NativeMethods.CloseHandle(stopEvt);
+        DisposeAttributes();
         Interlocked.Exchange(ref _mediaType, null)?.Dispose();
         Interlocked.Exchange(ref _descriptor, null)?.Dispose();
         Interlocked.Exchange(ref _allocator, null)?.Dispose();
@@ -931,105 +934,4 @@ public partial class VirtualCamMediaStream
         [MarshalAs(UnmanagedType.Bool)] bool bWaitAll,
         uint dwMilliseconds
     );
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CloseHandle(nint hObject);
-
-    HRESULT IMFAttributes.Compare(
-        IMFAttributes? pTheirs,
-        MF_ATTRIBUTES_MATCH_TYPE MatchType,
-        out BOOL pbResult
-    ) => ((IMFAttributes)Attributes).Compare(pTheirs, MatchType, out pbResult);
-
-    HRESULT IMFAttributes.CompareItem(in Guid guidKey, in PROPVARIANT Value, out BOOL pbResult) =>
-        ((IMFAttributes)Attributes).CompareItem(guidKey, Value, out pbResult);
-
-    HRESULT IMFAttributes.CopyAllItems(IMFAttributes? pDest) =>
-        ((IMFAttributes)Attributes).CopyAllItems(pDest);
-
-    HRESULT IMFAttributes.DeleteAllItems() => ((IMFAttributes)Attributes).DeleteAllItems();
-
-    HRESULT IMFAttributes.DeleteItem(in Guid guidKey) =>
-        ((IMFAttributes)Attributes).DeleteItem(guidKey);
-
-    HRESULT IMFAttributes.GetAllocatedBlob(in Guid guidKey, out nint ppBuf, out uint pcbSize) =>
-        ((IMFAttributes)Attributes).GetAllocatedBlob(guidKey, out ppBuf, out pcbSize);
-
-    HRESULT IMFAttributes.GetAllocatedString(
-        in Guid guidKey,
-        out PWSTR ppwszValue,
-        out uint pcchLength
-    ) => ((IMFAttributes)Attributes).GetAllocatedString(guidKey, out ppwszValue, out pcchLength);
-
-    HRESULT IMFAttributes.GetBlob(in Guid guidKey, nint pBuf, uint cbBufSize, nint pcbBlobSize) =>
-        ((IMFAttributes)Attributes).GetBlob(guidKey, pBuf, cbBufSize, pcbBlobSize);
-
-    HRESULT IMFAttributes.GetBlobSize(in Guid guidKey, out uint pcbBlobSize) =>
-        ((IMFAttributes)Attributes).GetBlobSize(guidKey, out pcbBlobSize);
-
-    HRESULT IMFAttributes.GetCount(out uint pcItems) =>
-        ((IMFAttributes)Attributes).GetCount(out pcItems);
-
-    HRESULT IMFAttributes.GetDouble(in Guid guidKey, out double pfValue) =>
-        ((IMFAttributes)Attributes).GetDouble(guidKey, out pfValue);
-
-    HRESULT IMFAttributes.GetGUID(in Guid guidKey, out Guid pguidValue) =>
-        ((IMFAttributes)Attributes).GetGUID(guidKey, out pguidValue);
-
-    HRESULT IMFAttributes.GetItem(in Guid guidKey, nint pValue) =>
-        ((IMFAttributes)Attributes).GetItem(guidKey, pValue);
-
-    HRESULT IMFAttributes.GetItemByIndex(uint unIndex, out Guid pguidKey, nint pValue) =>
-        ((IMFAttributes)Attributes).GetItemByIndex(unIndex, out pguidKey, pValue);
-
-    HRESULT IMFAttributes.GetItemType(in Guid guidKey, out MF_ATTRIBUTE_TYPE pType) =>
-        ((IMFAttributes)Attributes).GetItemType(guidKey, out pType);
-
-    HRESULT IMFAttributes.GetString(
-        in Guid guidKey,
-        PWSTR pwszValue,
-        uint cchBufSize,
-        nint pcchLength
-    ) => ((IMFAttributes)Attributes).GetString(guidKey, pwszValue, cchBufSize, pcchLength);
-
-    HRESULT IMFAttributes.GetStringLength(in Guid guidKey, out uint pcchLength) =>
-        ((IMFAttributes)Attributes).GetStringLength(guidKey, out pcchLength);
-
-    HRESULT IMFAttributes.GetUINT32(in Guid guidKey, out uint punValue) =>
-        ((IMFAttributes)Attributes).GetUINT32(guidKey, out punValue);
-
-    HRESULT IMFAttributes.GetUINT64(in Guid guidKey, out ulong punValue) =>
-        ((IMFAttributes)Attributes).GetUINT64(guidKey, out punValue);
-
-    HRESULT IMFAttributes.GetUnknown(in Guid guidKey, in Guid riid, out nint ppv) =>
-        ((IMFAttributes)Attributes).GetUnknown(guidKey, riid, out ppv);
-
-    HRESULT IMFAttributes.LockStore() => ((IMFAttributes)Attributes).LockStore();
-
-    HRESULT IMFAttributes.SetBlob(in Guid guidKey, nint pBuf, uint cbBufSize) =>
-        ((IMFAttributes)Attributes).SetBlob(guidKey, pBuf, cbBufSize);
-
-    HRESULT IMFAttributes.SetDouble(in Guid guidKey, double fValue) =>
-        ((IMFAttributes)Attributes).SetDouble(guidKey, fValue);
-
-    HRESULT IMFAttributes.SetGUID(in Guid guidKey, in Guid guidValue) =>
-        ((IMFAttributes)Attributes).SetGUID(guidKey, guidValue);
-
-    HRESULT IMFAttributes.SetItem(in Guid guidKey, in PROPVARIANT Value) =>
-        ((IMFAttributes)Attributes).SetItem(guidKey, Value);
-
-    HRESULT IMFAttributes.SetString(in Guid guidKey, PWSTR wszValue) =>
-        ((IMFAttributes)Attributes).SetString(guidKey, wszValue);
-
-    HRESULT IMFAttributes.SetUINT32(in Guid guidKey, uint unValue) =>
-        ((IMFAttributes)Attributes).SetUINT32(guidKey, unValue);
-
-    HRESULT IMFAttributes.SetUINT64(in Guid guidKey, ulong unValue) =>
-        ((IMFAttributes)Attributes).SetUINT64(guidKey, unValue);
-
-    HRESULT IMFAttributes.SetUnknown(in Guid guidKey, nint pUnknown) =>
-        ((IMFAttributes)Attributes).SetUnknown(guidKey, pUnknown);
-
-    HRESULT IMFAttributes.UnlockStore() => ((IMFAttributes)Attributes).UnlockStore();
 }

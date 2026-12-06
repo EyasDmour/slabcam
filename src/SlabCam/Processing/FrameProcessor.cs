@@ -7,6 +7,7 @@ namespace SlabCam.Processing;
 /// </summary>
 public sealed class FrameProcessor
 {
+    // Precomputed fixed-point BT.601 tables and clamp LUT for fast planar YUV420p -> BGRA32.
     private const int ClampOffset = 512;
     private static readonly int[] YTable = new int[256];
     private static readonly int[] RvTable = new int[256];
@@ -108,6 +109,7 @@ public sealed class FrameProcessor
                 return;
             }
 
+            // Cache source-to-destination coordinate LUTs until dimensions, crop, or flip change.
             if (
                 _cachedTfSrc != srcSize
                 || _cachedTfDst != dstSize

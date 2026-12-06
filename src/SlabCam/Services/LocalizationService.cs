@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -92,7 +93,11 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     {
         string text = Translate(key);
         for (int i = 0; i < args.Length; i++)
-            text = text.Replace($"%{i + 1}", Convert.ToString(args[i]), StringComparison.Ordinal);
+            text = text.Replace(
+                $"%{i + 1}",
+                Convert.ToString(args[i], CultureInfo.InvariantCulture),
+                StringComparison.Ordinal
+            );
         return text;
     }
 

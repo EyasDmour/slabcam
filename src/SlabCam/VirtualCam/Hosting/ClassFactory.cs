@@ -1,7 +1,7 @@
 namespace SlabCam.VirtualCam.Hosting;
 
 [GeneratedComClass]
-public partial class ClassFactory : IClassFactory
+public sealed partial class ClassFactory : IClassFactory
 {
     HRESULT IClassFactory.CreateInstance(nint pUnkOuter, in Guid riid, out nint ppvObject)
     {

@@ -1,5 +1,16 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
+<Project>
+  <!-- Both the Avalonia desktop executable (default) and the NativeAOT Windows 11 Media Foundation
+       COM server (-p:SlabCamTarget=VirtualCam) live inside this single project. BaseIntermediateOutputPath
+       and BaseOutputPath must be set before importing Sdk.props so NuGet restore assets and obj/bin
+       never collide between the two build configurations. -->
+  <PropertyGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
+    <BaseIntermediateOutputPath>obj/vcam/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/vcam/</BaseOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup Condition="'$(SlabCamTarget)' != 'VirtualCam'">
     <OutputType>WinExe</OutputType>
     <AssemblyName>slabcam</AssemblyName>
     <RootNamespace>SlabCam</RootNamespace>
@@ -13,21 +24,33 @@
     <ApplicationIcon>Assets/slabcam.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <ItemGroup>
+  <PropertyGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
+    <OutputType>Library</OutputType>
+    <AssemblyName>SlabCam.VirtualCam</AssemblyName>
+    <RootNamespace>SlabCam.VirtualCam</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(SlabCamTarget)' != 'VirtualCam'">
+    <Compile Remove="VirtualCam/**" />
     <!-- The .dat.gz exclusion keeps the Obamify target from being embedded twice. -->
     <AvaloniaResource
-      Include="Assets\**"
-      Exclude="Assets\i18n\**;Assets\*.dat.gz;Assets\slabcam.ico"
+      Include="Assets/**"
+      Exclude="Assets/i18n/**;Assets/*.dat.gz;Assets/slabcam.ico"
     />
-    <EmbeddedResource Include="Assets\i18n\*.json" />
-    <EmbeddedResource Include="Assets\*.dat.gz" />
-  </ItemGroup>
-
-  <ItemGroup>
+    <EmbeddedResource Include="Assets/i18n/*.json" />
+    <EmbeddedResource Include="Assets/*.dat.gz" />
     <InternalsVisibleTo Include="SlabCam.Tests" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(SlabCamTarget)' != 'VirtualCam'">
     <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Wayland" Version="12.2.1" />
@@ -36,4 +59,28 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
+    <Compile Include="VirtualCam/**/*.cs" />
+    <Compile Include="Sinks/VirtualCamProtocol.cs" />
+    <Compile Include="Sinks/VirtualCamFrameBlitter.cs" />
+    <Compile Include="Sinks/DiagLog.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
+    <PackageReference Include="DirectNAot.Extensions" Version="1.7.1" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions" />
+    <Using Include="DirectN.Extensions.Com" />
+    <Using Include="DirectN.Extensions.Utilities" />
+    <Using Include="SlabCam.Sinks" />
+    <Using Include="System.Runtime.InteropServices" />
+    <Using Include="System.Runtime.InteropServices.Marshalling" />
+    <Using Alias="MF_EVENT_TYPE" Include="DirectN.__MIDL___MIDL_itf_mfobjects_0000_0013_0001" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 </Project>

@@ -50,10 +50,10 @@ if ($LASTEXITCODE -ne 0) {
 Get-ChildItem -Path $stageDir -Filter '*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 Write-Host "==> Publishing NativeAOT SlabCam.VirtualCam.dll (Windows 11 Media Foundation COM source)..."
-$vcamProj = Join-Path (Join-Path (Join-Path $root 'src') 'SlabCam.VirtualCam') 'SlabCam.VirtualCam.csproj'
-& dotnet publish $vcamProj `
+& dotnet publish $appProj `
     -c Release `
     -r win-x64 `
+    -p:SlabCamTarget=VirtualCam `
     -p:NativeLib=Shared `
     "-p:Version=$numericVersion" `
     "-p:InformationalVersion=$rawVersion" `

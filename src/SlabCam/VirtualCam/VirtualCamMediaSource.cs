@@ -3,8 +3,8 @@ using System.Collections.Concurrent;
 namespace SlabCam.VirtualCam;
 
 [GeneratedComClass]
-public partial class VirtualCamMediaSource
-    : IMFAttributes,
+public sealed partial class VirtualCamMediaSource
+    : MfAttributesBase,
         IRawMFMediaSourceEx,
         IRawMFMediaSource,
         IRawMFMediaEventGenerator,
@@ -14,18 +14,19 @@ public partial class VirtualCamMediaSource
         IDisposable
 {
     private readonly Lock _lock = new();
-    private readonly MFAttributes _attributes;
     private readonly VirtualCamMediaStream[] _streams;
     private readonly ConcurrentDictionary<string, int> _seenKsKeys = new();
     private IComObject<IRawMFMediaEventQueue>? _queue;
     private ComObject<IMFPresentationDescriptor>? _presentationDescriptor;
 
     public VirtualCamMediaSource()
+        : base(nameof(VirtualCamMediaSource))
     {
         DiagLog.Info("MediaSource", "ctor() initializing...");
-        _attributes = new MFAttributes(nameof(VirtualCamMediaSource));
         _streams = [new VirtualCamMediaStream(this, 0)];
 
+        // Advertise both standard (<=30 fps) and high-frame-rate (>=60 fps) sensor profiles so
+        // Windows Frame Server selects the right media type range cleanly.
         uint streamId = 0;
         Functions
             .MFCreateSensorProfile(Constants.KSCAMERAPROFILE_Legacy, 0, PWSTR.Null, out var legacy)
@@ -46,7 +47,7 @@ public partial class VirtualCamMediaSource
         using var collection = new ComObject<IMFSensorProfileCollection>(colObj);
         collection.Object.AddProfile(legacy).ThrowOnError();
         collection.Object.AddProfile(high).ThrowOnError();
-        _attributes.Set(Constants.MF_DEVICEMFT_SENSORPROFILE_COLLECTION, collection);
+        Attributes.Set(Constants.MF_DEVICEMFT_SENSORPROFILE_COLLECTION, collection);
 
         using var descriptors = new ComObjectArray<IMFStreamDescriptor>(_streams.Length, false);
         for (int i = 0; i < descriptors.Length; i++)
@@ -80,7 +81,7 @@ public partial class VirtualCamMediaSource
         return -1;
     }
 
-    public HRESULT BeginGetEvent(nint callback, nint state)
+    public HRESULT BeginGetEvent(nint pCallback, nint punkState)
     {
         lock (_lock)
         {
@@ -89,31 +90,31 @@ public partial class VirtualCamMediaSource
                 DiagLog.Warn("MediaSource", "BeginGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            HRESULT hr = _queue.Object.BeginGetEvent(callback, state);
+            HRESULT hr = _queue.Object.BeginGetEvent(pCallback, punkState);
             if (hr.IsError)
                 DiagLog.Warn("MediaSource", $"BeginGetEvent -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
 
-    public HRESULT EndGetEvent(nint result, out nint evt)
+    public HRESULT EndGetEvent(nint pResult, out nint ppEvent)
     {
         lock (_lock)
         {
             if (_queue is null)
             {
-                evt = 0;
+                ppEvent = 0;
                 DiagLog.Warn("MediaSource", "EndGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            HRESULT hr = _queue.Object.EndGetEvent(result, out evt);
+            HRESULT hr = _queue.Object.EndGetEvent(pResult, out ppEvent);
             if (hr.IsError)
                 DiagLog.Warn("MediaSource", $"EndGetEvent -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
 
-    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out nint evt)
+    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS dwFlags, out nint ppEvent)
     {
         IComObject<IRawMFMediaEventQueue>? queue;
         lock (_lock)
@@ -123,63 +124,64 @@ public partial class VirtualCamMediaSource
 
         if (queue is null)
         {
-            evt = 0;
+            ppEvent = 0;
             DiagLog.Warn("MediaSource", "GetEvent -> MF_E_SHUTDOWN");
             return Constants.MF_E_SHUTDOWN;
         }
 
-        HRESULT hr = queue.Object.GetEvent((uint)flags, out evt);
+        HRESULT hr = queue.Object.GetEvent((uint)dwFlags, out ppEvent);
         if (hr.IsError)
-            DiagLog.Warn("MediaSource", $"GetEvent(flags={flags}) -> hr=0x{hr.Value:X8}");
+            DiagLog.Warn("MediaSource", $"GetEvent(flags={dwFlags}) -> hr=0x{hr.Value:X8}");
         return hr;
     }
 
-    public HRESULT QueueEvent(uint type, in Guid extendedType, int hrStatus, nint value)
+    public HRESULT QueueEvent(uint met, in Guid guidExtendedType, int hrStatus, nint pvValue)
     {
         lock (_lock)
         {
             if (_queue is null)
             {
-                DiagLog.Warn("MediaSource", $"QueueEvent(type={type}) -> MF_E_SHUTDOWN");
+                DiagLog.Warn("MediaSource", $"QueueEvent(type={met}) -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            HRESULT hr = _queue.Object.QueueEventParamVar(type, extendedType, hrStatus, value);
+            HRESULT hr = _queue.Object.QueueEventParamVar(met, guidExtendedType, hrStatus, pvValue);
             if (hr.IsError)
-                DiagLog.Warn("MediaSource", $"QueueEvent(type={type}) -> hr=0x{hr.Value:X8}");
+                DiagLog.Warn("MediaSource", $"QueueEvent(type={met}) -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
 
-    public HRESULT CreatePresentationDescriptor(out nint presentationDescriptor)
+    public HRESULT CreatePresentationDescriptor(out nint ppPresentationDescriptor)
     {
+        // Clone on every call so each caller gets independent stream-selection flags.
         lock (_lock)
         {
             if (_presentationDescriptor is null)
             {
-                presentationDescriptor = 0;
+                ppPresentationDescriptor = 0;
                 DiagLog.Warn("MediaSource", "CreatePresentationDescriptor -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
             HRESULT hr = _presentationDescriptor.Object.Clone(out var clonedObj);
             if (hr.IsError)
             {
-                presentationDescriptor = 0;
+                ppPresentationDescriptor = 0;
                 DiagLog.Warn("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
                 return hr;
             }
             using var cloned = new ComObject<IMFPresentationDescriptor>(clonedObj);
-            presentationDescriptor =
+            ppPresentationDescriptor =
                 DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFPresentationDescriptor>(
                     cloned
                 );
             DiagLog.Info("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
-            return presentationDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
+            return ppPresentationDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
-    public HRESULT GetCharacteristics(out uint characteristics)
+    public HRESULT GetCharacteristics(out uint pdwCharacteristics)
     {
-        characteristics = (uint)MFMEDIASOURCE_CHARACTERISTICS.MFMEDIASOURCE_IS_LIVE;
+        pdwCharacteristics = (uint)MFMEDIASOURCE_CHARACTERISTICS.MFMEDIASOURCE_IS_LIVE;
         return Constants.S_OK;
     }
 
@@ -206,29 +208,29 @@ public partial class VirtualCamMediaSource
             _ = _queue.Object.Shutdown();
             Interlocked.Exchange(ref _queue, null)?.Dispose();
             Interlocked.Exchange(ref _presentationDescriptor, null)?.Dispose();
-            _attributes.NativeObject.DeleteAllItems();
+            Attributes.NativeObject.DeleteAllItems();
             return Constants.S_OK;
         }
     }
 
     public unsafe HRESULT Start(
         nint pPresentationDescriptor,
-        nint guidTimeFormat,
-        nint startPosition
+        nint pguidTimeFormat,
+        nint pvarStartPosition
     )
     {
         DiagLog.Info(
             "MediaSource",
-            $"Start(pd=0x{pPresentationDescriptor:X} guidTimeFormat=0x{guidTimeFormat:X} startPos=0x{startPosition:X})"
+            $"Start(pd=0x{pPresentationDescriptor:X} guidTimeFormat=0x{pguidTimeFormat:X} startPos=0x{pvarStartPosition:X})"
         );
         if (pPresentationDescriptor == 0)
             return Constants.E_POINTER;
 
-        if (guidTimeFormat != 0 && *(Guid*)guidTimeFormat != Guid.Empty)
+        if (pguidTimeFormat != 0 && *(Guid*)pguidTimeFormat != Guid.Empty)
         {
             DiagLog.Warn(
                 "MediaSource",
-                $"Start unsupported guidTimeFormat={*(Guid*)guidTimeFormat:B}"
+                $"Start unsupported guidTimeFormat={*(Guid*)pguidTimeFormat:B}"
             );
             return Constants.MF_E_UNSUPPORTED_TIME_FORMAT;
         }
@@ -399,87 +401,90 @@ public partial class VirtualCamMediaSource
         }
     }
 
-    public HRESULT GetSourceAttributes(out nint attributes)
+    public HRESULT GetSourceAttributes(out nint ppAttributes)
     {
-        attributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(
-            _attributes.NativeObject
+        ppAttributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(
+            Attributes.NativeObject
         );
-        return attributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
+        return ppAttributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
     }
 
-    public HRESULT GetStreamAttributes(uint streamIdentifier, out nint attributes)
+    public HRESULT GetStreamAttributes(uint dwStreamIdentifier, out nint ppAttributes)
     {
         lock (_lock)
         {
-            int index = GetStreamIndexById(streamIdentifier);
+            int index = GetStreamIndexById(dwStreamIdentifier);
             if (index < 0)
             {
-                attributes = 0;
-                DiagLog.Warn("MediaSource", $"GetStreamAttributes({streamIdentifier}) -> E_FAIL");
+                ppAttributes = 0;
+                DiagLog.Warn("MediaSource", $"GetStreamAttributes({dwStreamIdentifier}) -> E_FAIL");
                 return Constants.E_FAIL;
             }
-            attributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(
+            ppAttributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(
                 _streams[index].Attributes.NativeObject
             );
-            return attributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
+            return ppAttributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
     // Returning E_NOTIMPL matches Microsoft's SimpleMediaSource sample: Frame Server
     // allocates CPU-lockable IMF2DBuffer2 surfaces and handles GPU upload automatically.
-    public HRESULT SetD3DManager(nint manager)
+    public HRESULT SetD3DManager(nint pManager)
     {
         DiagLog.Info(
             "MediaSource",
-            $"SetD3DManager(manager=0x{manager:X}) -> E_NOTIMPL (CPU IMF2DBuffer2 path)"
+            $"SetD3DManager(manager=0x{pManager:X}) -> E_NOTIMPL (CPU IMF2DBuffer2 path)"
         );
         return Constants.E_NOTIMPL;
     }
 
-    public HRESULT SetDefaultAllocator(uint outputStreamID, nint allocator)
+    public HRESULT SetDefaultAllocator(uint dwOutputStreamID, nint pAllocator)
     {
         lock (_lock)
         {
-            int index = GetStreamIndexById(outputStreamID);
+            int index = GetStreamIndexById(dwOutputStreamID);
             if (index < 0)
             {
                 DiagLog.Warn(
                     "MediaSource",
-                    $"SetDefaultAllocator(stream={outputStreamID}) invalid stream -> E_FAIL"
+                    $"SetDefaultAllocator(stream={dwOutputStreamID}) invalid stream -> E_FAIL"
                 );
                 return Constants.E_FAIL;
             }
-            HRESULT hr = _streams[index].SetAllocator(allocator);
+            HRESULT hr = _streams[index].SetAllocator(pAllocator);
             DiagLog.Info(
                 "MediaSource",
-                $"SetDefaultAllocator(stream={outputStreamID}, allocator=0x{allocator:X}) -> hr=0x{hr.Value:X8}"
+                $"SetDefaultAllocator(stream={dwOutputStreamID}, allocator=0x{pAllocator:X}) -> hr=0x{hr.Value:X8}"
             );
             return hr;
         }
     }
 
     public HRESULT GetAllocatorUsage(
-        uint outputStreamID,
-        out uint inputStreamID,
-        out MFSampleAllocatorUsage usage
+        uint dwOutputStreamID,
+        out uint pdwInputStreamID,
+        out MFSampleAllocatorUsage peUsage
     )
     {
         lock (_lock)
         {
-            int index = GetStreamIndexById(outputStreamID);
+            int index = GetStreamIndexById(dwOutputStreamID);
             if (index < 0)
             {
-                inputStreamID = 0;
-                usage = 0;
+                pdwInputStreamID = 0;
+                peUsage = 0;
                 DiagLog.Warn(
                     "MediaSource",
-                    $"GetAllocatorUsage(stream={outputStreamID}) -> E_FAIL"
+                    $"GetAllocatorUsage(stream={dwOutputStreamID}) -> E_FAIL"
                 );
                 return Constants.E_FAIL;
             }
-            inputStreamID = outputStreamID;
-            usage = VirtualCamMediaStream.GetAllocatorUsage();
-            DiagLog.Info("MediaSource", $"GetAllocatorUsage(stream={outputStreamID}) -> {usage}");
+            pdwInputStreamID = dwOutputStreamID;
+            peUsage = VirtualCamMediaStream.GetAllocatorUsage();
+            DiagLog.Info(
+                "MediaSource",
+                $"GetAllocatorUsage(stream={dwOutputStreamID}) -> {peUsage}"
+            );
             return Constants.S_OK;
         }
     }
@@ -556,106 +561,9 @@ public partial class VirtualCamMediaSource
         DiagLog.Info("MediaSource", "Dispose()");
         foreach (VirtualCamMediaStream stream in _streams)
             stream.Dispose();
-        _attributes.Dispose();
+        DisposeAttributes();
         Interlocked.Exchange(ref _queue, null)?.Dispose();
         Interlocked.Exchange(ref _presentationDescriptor, null)?.Dispose();
         GC.SuppressFinalize(this);
     }
-
-    HRESULT IMFAttributes.Compare(
-        IMFAttributes? pTheirs,
-        MF_ATTRIBUTES_MATCH_TYPE MatchType,
-        out BOOL pbResult
-    ) => ((IMFAttributes)_attributes).Compare(pTheirs, MatchType, out pbResult);
-
-    HRESULT IMFAttributes.CompareItem(in Guid guidKey, in PROPVARIANT Value, out BOOL pbResult) =>
-        ((IMFAttributes)_attributes).CompareItem(guidKey, Value, out pbResult);
-
-    HRESULT IMFAttributes.CopyAllItems(IMFAttributes? pDest) =>
-        ((IMFAttributes)_attributes).CopyAllItems(pDest);
-
-    HRESULT IMFAttributes.DeleteAllItems() => ((IMFAttributes)_attributes).DeleteAllItems();
-
-    HRESULT IMFAttributes.DeleteItem(in Guid guidKey) =>
-        ((IMFAttributes)_attributes).DeleteItem(guidKey);
-
-    HRESULT IMFAttributes.GetAllocatedBlob(in Guid guidKey, out nint ppBuf, out uint pcbSize) =>
-        ((IMFAttributes)_attributes).GetAllocatedBlob(guidKey, out ppBuf, out pcbSize);
-
-    HRESULT IMFAttributes.GetAllocatedString(
-        in Guid guidKey,
-        out PWSTR ppwszValue,
-        out uint pcchLength
-    ) => ((IMFAttributes)_attributes).GetAllocatedString(guidKey, out ppwszValue, out pcchLength);
-
-    HRESULT IMFAttributes.GetBlob(in Guid guidKey, nint pBuf, uint cbBufSize, nint pcbBlobSize) =>
-        ((IMFAttributes)_attributes).GetBlob(guidKey, pBuf, cbBufSize, pcbBlobSize);
-
-    HRESULT IMFAttributes.GetBlobSize(in Guid guidKey, out uint pcbBlobSize) =>
-        ((IMFAttributes)_attributes).GetBlobSize(guidKey, out pcbBlobSize);
-
-    HRESULT IMFAttributes.GetCount(out uint pcItems) =>
-        ((IMFAttributes)_attributes).GetCount(out pcItems);
-
-    HRESULT IMFAttributes.GetDouble(in Guid guidKey, out double pfValue) =>
-        ((IMFAttributes)_attributes).GetDouble(guidKey, out pfValue);
-
-    HRESULT IMFAttributes.GetGUID(in Guid guidKey, out Guid pguidValue) =>
-        ((IMFAttributes)_attributes).GetGUID(guidKey, out pguidValue);
-
-    HRESULT IMFAttributes.GetItem(in Guid guidKey, nint pValue) =>
-        ((IMFAttributes)_attributes).GetItem(guidKey, pValue);
-
-    HRESULT IMFAttributes.GetItemByIndex(uint unIndex, out Guid pguidKey, nint pValue) =>
-        ((IMFAttributes)_attributes).GetItemByIndex(unIndex, out pguidKey, pValue);
-
-    HRESULT IMFAttributes.GetItemType(in Guid guidKey, out MF_ATTRIBUTE_TYPE pType) =>
-        ((IMFAttributes)_attributes).GetItemType(guidKey, out pType);
-
-    HRESULT IMFAttributes.GetString(
-        in Guid guidKey,
-        PWSTR pwszValue,
-        uint cchBufSize,
-        nint pcchLength
-    ) => ((IMFAttributes)_attributes).GetString(guidKey, pwszValue, cchBufSize, pcchLength);
-
-    HRESULT IMFAttributes.GetStringLength(in Guid guidKey, out uint pcchLength) =>
-        ((IMFAttributes)_attributes).GetStringLength(guidKey, out pcchLength);
-
-    HRESULT IMFAttributes.GetUINT32(in Guid guidKey, out uint punValue) =>
-        ((IMFAttributes)_attributes).GetUINT32(guidKey, out punValue);
-
-    HRESULT IMFAttributes.GetUINT64(in Guid guidKey, out ulong punValue) =>
-        ((IMFAttributes)_attributes).GetUINT64(guidKey, out punValue);
-
-    HRESULT IMFAttributes.GetUnknown(in Guid guidKey, in Guid riid, out nint ppv) =>
-        ((IMFAttributes)_attributes).GetUnknown(guidKey, riid, out ppv);
-
-    HRESULT IMFAttributes.LockStore() => ((IMFAttributes)_attributes).LockStore();
-
-    HRESULT IMFAttributes.SetBlob(in Guid guidKey, nint pBuf, uint cbBufSize) =>
-        ((IMFAttributes)_attributes).SetBlob(guidKey, pBuf, cbBufSize);
-
-    HRESULT IMFAttributes.SetDouble(in Guid guidKey, double fValue) =>
-        ((IMFAttributes)_attributes).SetDouble(guidKey, fValue);
-
-    HRESULT IMFAttributes.SetGUID(in Guid guidKey, in Guid guidValue) =>
-        ((IMFAttributes)_attributes).SetGUID(guidKey, guidValue);
-
-    HRESULT IMFAttributes.SetItem(in Guid guidKey, in PROPVARIANT Value) =>
-        ((IMFAttributes)_attributes).SetItem(guidKey, Value);
-
-    HRESULT IMFAttributes.SetString(in Guid guidKey, PWSTR wszValue) =>
-        ((IMFAttributes)_attributes).SetString(guidKey, wszValue);
-
-    HRESULT IMFAttributes.SetUINT32(in Guid guidKey, uint unValue) =>
-        ((IMFAttributes)_attributes).SetUINT32(guidKey, unValue);
-
-    HRESULT IMFAttributes.SetUINT64(in Guid guidKey, ulong unValue) =>
-        ((IMFAttributes)_attributes).SetUINT64(guidKey, unValue);
-
-    HRESULT IMFAttributes.SetUnknown(in Guid guidKey, nint pUnknown) =>
-        ((IMFAttributes)_attributes).SetUnknown(guidKey, pUnknown);
-
-    HRESULT IMFAttributes.UnlockStore() => ((IMFAttributes)_attributes).UnlockStore();
 }

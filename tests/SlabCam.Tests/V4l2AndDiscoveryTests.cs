@@ -146,6 +146,17 @@ public sealed class V4l2AndDiscoveryTests
         Assert.False(
             StreamSession.IsTransientCameraBusyError("Unexpected scrcpy video codec header.")
         );
+
+        // Prefer root cause over Camera capture failed frame warnings and stack-trace lines.
+        string disconn = StreamSession.SelectBetterServerError(
+            string.Empty,
+            "[server] WARN: Camera disconnected"
+        );
+        disconn = StreamSession.SelectBetterServerError(
+            disconn,
+            "[server] WARN: Camera capture failed: frame 1050"
+        );
+        Assert.Equal("[server] WARN: Camera disconnected", disconn);
     }
 
     [Fact]

@@ -6,20 +6,24 @@ namespace SlabCam.Sinks;
 
 /// <summary>
 /// Thread-safe, zero-dependency, per-process diagnostic logger shared between
-/// <c>slabcam.exe</c> and <c>SlabCam.VirtualCam.dll</c> (running inside Frame Server
+/// <c>slabcam</c> and <c>SlabCam.VirtualCam.dll</c> (running inside Windows Camera Frame Server
 /// <c>svchost.exe</c> as <c>LOCAL SERVICE</c> or inside consumer apps).
-/// Writes auto-flushed per-process log files to <c>C:\ProgramData\SlabCam\logs\</c>
-/// (with automatic fallback to <c>%TEMP%\SlabCam\logs\</c>) and mirrors to
-/// <c>OutputDebugStringW</c> on Windows. Never throws.
+/// Writes auto-flushed rotating log files to <c>C:\ProgramData\SlabCam\logs\</c> on Windows
+/// (falling back to <c>%TEMP%\SlabCam\logs\</c>) or <c>$XDG_STATE_HOME/slabcam/logs/</c> on Linux,
+/// and mirrors to <c>OutputDebugStringW</c> on Windows. Disabled by default under test hosts
+/// unless an explicit override directory is passed. Never throws.
 /// </summary>
 public static partial class DiagLog
 {
+    private const int MaxLogFilesPerPrefix = 15;
     private static readonly Lock Sync = new();
+    private static readonly bool DisabledByDefault = IsLoggingDisabledByDefault();
     private static StreamWriter? s_writer;
     private static string s_prefix = "slabcam";
     private static string s_logFilePath = string.Empty;
     private static bool s_initialized;
     private static bool s_failedPermanently;
+    private static bool s_allowWhenDisabled;
 
     public static string LogFilePath
     {
@@ -34,13 +38,19 @@ public static partial class DiagLog
     {
         lock (Sync)
         {
-            if (s_initialized && string.IsNullOrEmpty(logDirOverride))
+            bool hasOverride = !string.IsNullOrWhiteSpace(logDirOverride);
+            if (DisabledByDefault && !hasOverride && !s_allowWhenDisabled)
+                return;
+
+            if (s_initialized && !hasOverride)
                 return;
 
             s_prefix = SanitizeName(prefix);
             s_failedPermanently = false;
+            if (hasOverride)
+                s_allowWhenDisabled = true;
 
-            if (!string.IsNullOrEmpty(logDirOverride))
+            if (hasOverride)
             {
                 s_writer?.Dispose();
                 s_writer = null;
@@ -48,6 +58,20 @@ public static partial class DiagLog
             }
 
             EnsureWriterLocked(logDirOverride);
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Sync)
+        {
+            s_writer?.Dispose();
+            s_writer = null;
+            s_logFilePath = string.Empty;
+            s_initialized = false;
+            s_failedPermanently = false;
+            s_allowWhenDisabled = false;
+            s_prefix = "slabcam";
         }
     }
 
@@ -65,6 +89,9 @@ public static partial class DiagLog
     {
         try
         {
+            if (DisabledByDefault && !s_allowWhenDisabled)
+                return;
+
             string line = FormatLine(level, component, message);
 
             if (OperatingSystem.IsWindows())
@@ -72,6 +99,9 @@ public static partial class DiagLog
 
             lock (Sync)
             {
+                if (DisabledByDefault && !s_allowWhenDisabled)
+                    return;
+
                 if (!s_initialized && !s_failedPermanently)
                     EnsureWriterLocked(logDirOverride: null);
 
@@ -104,20 +134,10 @@ public static partial class DiagLog
         string fileName = $"{s_prefix}-{procName}-{pid}-{stamp}.log";
 
         string[] candidateDirs =
-            !string.IsNullOrEmpty(logDirOverride) ? [logDirOverride]
+            !string.IsNullOrWhiteSpace(logDirOverride) ? [logDirOverride]
             : OperatingSystem.IsWindows()
                 ? [VirtualCamProtocol.LogsDir, Path.Combine(Path.GetTempPath(), "SlabCam", "logs")]
-            :
-            [
-                Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".local",
-                    "state",
-                    "slabcam",
-                    "logs"
-                ),
-                Path.Combine(Path.GetTempPath(), "slabcam-logs"),
-            ];
+            : [ResolveLinuxLogDir(), Path.Combine(Path.GetTempPath(), "slabcam-logs")];
 
         foreach (string dir in candidateDirs)
         {
@@ -127,6 +147,8 @@ public static partial class DiagLog
             try
             {
                 Directory.CreateDirectory(dir);
+                PruneOldLogs(dir, $"{s_prefix}-*.log");
+
                 string path = Path.Combine(dir, fileName);
                 var fs = new FileStream(
                     path,
@@ -152,6 +174,36 @@ public static partial class DiagLog
         }
 
         s_failedPermanently = true;
+    }
+
+    private static string ResolveLinuxLogDir()
+    {
+        string? xdgState = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+        if (!string.IsNullOrWhiteSpace(xdgState))
+            return Path.Combine(xdgState, "slabcam", "logs");
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(home)
+            ? string.Empty
+            : Path.Combine(home, ".local", "state", "slabcam", "logs");
+    }
+
+    private static void PruneOldLogs(string logDir, string pattern)
+    {
+        try
+        {
+            FileInfo[] files = new DirectoryInfo(logDir)
+                .GetFiles(pattern)
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .ToArray();
+
+            for (int i = MaxLogFilesPerPrefix - 1; i < files.Length; i++)
+                files[i].Delete();
+        }
+        catch
+        {
+            // Best-effort pruning only.
+        }
     }
 
     private static void WriteStartupBannerLocked(string procName, int pid, string path)
@@ -182,6 +234,23 @@ public static partial class DiagLog
                 "DiagLog",
                 $"LogFile={path} SharedFramePath={VirtualCamProtocol.SharedFramePath} InstalledDllPath={VirtualCamProtocol.InstalledDllPath}"
             )
+        );
+    }
+
+    private static bool IsLoggingDisabledByDefault()
+    {
+        if (
+            string.Equals(
+                Environment.GetEnvironmentVariable("SLABCAM_DISABLE_LOG"),
+                "1",
+                StringComparison.Ordinal
+            )
+        )
+            return true;
+
+        return AppDomain.CurrentDomain.FriendlyName.Contains(
+            "testhost",
+            StringComparison.OrdinalIgnoreCase
         );
     }
 

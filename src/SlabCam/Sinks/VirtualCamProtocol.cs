@@ -85,11 +85,12 @@ public static class VirtualCamProtocol
             byte* srcU = srcPtr + yBytes;
             byte* srcV = srcU + cBytes;
             byte* dstUV = dstNv12 + yBytes;
+            byte* endU = srcU + cBytes;
 
-            for (int i = 0; i < cBytes; i++)
+            while (srcU < endU)
             {
-                dstUV[i * 2] = srcU[i];
-                dstUV[i * 2 + 1] = srcV[i];
+                *dstUV++ = *srcU++;
+                *dstUV++ = *srcV++;
             }
         }
 

@@ -41,6 +41,7 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 | `Processing/` | Zero-allocation crop/mirror/flip and YUV→BGRA preview conversion (`FrameProcessor`) |
 | `Effects/` | `IVideoEffect` / `EffectPipeline` plus the **`SpinThatShitEffect`** (2D ray-plane planar homography with Lambertian LUT shading) and **`ObamifyEffect`** (genetic pixel-swapper + fluid particle morph adapted from [Spu7Nix/obamify](https://github.com/Spu7Nix/obamify), MIT License) |
 | `Sinks/` | `V4l2VideoSink` (Linux `ioctl`) and `WindowsMfVirtualCamSink` (Windows 11 `MFCreateVirtualCamera` + shared memory) |
+| `VirtualCam/` | Pure-C# NativeAOT Windows 11 Media Foundation COM media source (`SlabCam.VirtualCam.dll`), built from `src/SlabCam/SlabCam.csproj` via `-p:SlabCamTarget=VirtualCam` |
 | `Discovery/`, `Platform/` | ADB device/camera parsing and bundled-tool lookup |
 | `ViewModels/`, `Views/`, `Controls/`, `Services/` | Avalonia 12 + `CommunityToolkit.Mvvm` GUI: compiled bindings, optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, live Omarchy theme & Hyprland rounding sync, JSON i18n (`en`, `da`) |
 | `Cli/` | `--spin-demo`, `--obamify-demo`, and `--live-smoke-test` entry points |
@@ -52,7 +53,7 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 - **.NET 10 SDK**
 - Runtime tools on `PATH` when running `dotnet run` directly (or bundled automatically in `tools/` by `./bin/build-linux` and `./bin/build-windows`): `adb`, `scrcpy`, `ffmpeg`
 - **Linux:** `v4l2loopback` kernel module
-- **Windows:** Windows 11 (Build 22000+) — `src/SlabCam.VirtualCam/` builds the pure-C# NativeAOT Media Foundation COM source DLL (`SlabCam.VirtualCam.dll`)
+- **Windows:** Windows 11 (Build 22000+) — `src/SlabCam/VirtualCam/` builds the pure-C# NativeAOT Media Foundation COM source DLL (`SlabCam.VirtualCam.dll`) via `-p:SlabCamTarget=VirtualCam`
 
 **Linux / macOS:**
 
