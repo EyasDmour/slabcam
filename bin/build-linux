@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${SLABCAM_VERSION:-0.1.0}"
+version="${SLABCAM_VERSION:-0.2.0}"
 
 cache_dir="${SLABCAM_CACHE_DIR:-/tmp/slabcam-linux-cache}"
 stage_dir="$root/dist/slabcam-linux-x64"

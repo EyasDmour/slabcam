@@ -6,7 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$version = if ($env:SLABCAM_VERSION) { $env:SLABCAM_VERSION } else { '0.1.0' }
+$version = if ($env:SLABCAM_VERSION) { $env:SLABCAM_VERSION } else { '0.2.0' }
 $distDir = Join-Path $root 'dist'
 $stageDir = Join-Path $distDir 'slabcam-win64'
 $toolsDir = Join-Path $stageDir 'tools'
