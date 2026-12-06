@@ -1,5 +1,6 @@
 using Avalonia;
 using SlabCam.Cli;
+using SlabCam.Services;
 
 namespace SlabCam;
 
@@ -8,6 +9,11 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        AppLog.Info("Program",
+            $"Startup pid={Environment.ProcessId} args=[{string.Join(' ', args)}] " +
+            $"wayland={Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") ?? "<none>"} " +
+            $"session={Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") ?? "<none>"}");
+        AppLog.Info("Program", $"LogFile={AppLog.LogFilePath}");
         if (args.Length > 0)
         {
             string outDir = Path.Combine(Environment.CurrentDirectory, "dist");

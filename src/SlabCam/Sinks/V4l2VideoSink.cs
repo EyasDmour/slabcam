@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using SlabCam.Services;
 
 namespace SlabCam.Sinks;
 
@@ -34,6 +36,7 @@ public sealed partial class V4l2VideoSink : IVideoSink
     private const int EBUSY = 16;
 
     private int _fd = -1;
+    private bool _writeFailureLogged;
 
     public bool IsOpen => _fd >= 0;
     public string DevicePath { get; private set; } = string.Empty;
@@ -130,6 +133,7 @@ public sealed partial class V4l2VideoSink : IVideoSink
         {
             int err = Marshal.GetLastPInvokeError();
             error = $"Cannot open {devicePath}: errno {err}";
+            AppLog.Error("V4l2Sink", error);
             return false;
         }
 
@@ -149,11 +153,15 @@ public sealed partial class V4l2VideoSink : IVideoSink
             error = err == EBUSY
                 ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
                 : $"Failed to configure {devicePath} ({width}x{height}): errno {err}";
+            AppLog.Error("V4l2Sink", error);
             return false;
         }
 
         _fd = fd;
+        _writeFailureLogged = false;
         DevicePath = devicePath;
+        AppLog.Info("V4l2Sink", string.Create(CultureInfo.InvariantCulture,
+            $"Open({devicePath}, {width}x{height} @{fps:F1}fps) ok fd={fd}"));
         return true;
     }
 
@@ -171,8 +179,14 @@ public sealed partial class V4l2VideoSink : IVideoSink
                 nint written = SysWrite(_fd, ptr + offset, (nuint)remaining);
                 if (written < 0)
                 {
-                    if (Marshal.GetLastPInvokeError() == EINTR)
+                    int err = Marshal.GetLastPInvokeError();
+                    if (err == EINTR)
                         continue;
+                    if (!_writeFailureLogged)
+                    {
+                        _writeFailureLogged = true;
+                        AppLog.Error("V4l2Sink", $"WriteFrame failed on {DevicePath}: errno {err} len={yuv420.Length}");
+                    }
                     return false;
                 }
                 offset += (int)written;
@@ -186,6 +200,7 @@ public sealed partial class V4l2VideoSink : IVideoSink
     {
         if (_fd >= 0)
         {
+            AppLog.Info("V4l2Sink", $"Close({DevicePath}) fd={_fd}");
             SysClose(_fd);
             _fd = -1;
         }

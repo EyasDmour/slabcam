@@ -310,6 +310,17 @@ public sealed class MainWindow : Window
         Grid.SetColumn(leftControls, 0);
         bar.Children.Add(leftControls);
 
+        var version = new TextBlock
+        {
+            FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        version.Bind(TextBlock.TextProperty, new Binding(nameof(MainWindowViewModel.AppVersion)));
+        version.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
+        Grid.SetColumn(version, 1);
+        bar.Children.Add(version);
+
         var rightControls = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -598,7 +609,7 @@ public sealed class MainWindow : Window
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,8,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
             RowSpacing = 6,
             Margin = new Thickness(0, 2, 0, 0),
         };
@@ -618,6 +629,13 @@ public sealed class MainWindow : Window
         grid.Children.Add(BuildOptionColumn(1, 2, nameof(LocalizationService.Codec),
             nameof(MainWindowViewModel.CodecOptions), nameof(MainWindowViewModel.SelectedCodec),
             ItemLabel<PresetOption>(o => o.Label, trim: false)));
+
+        var hint = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        hint.Bind(TextBlock.TextProperty, new Binding(nameof(MainWindowViewModel.PriorityHintText)));
+        hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
+        Grid.SetRow(hint, 2);
+        Grid.SetColumnSpan(hint, 3);
+        grid.Children.Add(hint);
 
         return grid;
     }

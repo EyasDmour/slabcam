@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SlabCam.Services;
@@ -33,6 +35,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private string _scrcpyVersion = "5.0.1";
     private bool _pendingRestart;
     private bool _suppressConfigRestart;
+    private bool _suppressDeviceChange;
+    private bool _suppressCameraChange;
     private int _disposed;
     private CropRect _crop = CropRect.FullFrame;
 
@@ -268,7 +272,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IntOption? match = FpsOptions.FirstOrDefault(x => x.Value == value);
             if (match is not null)
                 SelectedFps = match;
+            RebuildResolutionOptions();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(PriorityHintText));
             ScheduleRestartIfStreaming();
         }
     }
@@ -286,6 +292,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (match is not null)
                 SelectedBitrate = match;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(PriorityHintText));
             ScheduleRestartIfStreaming();
         }
     }
@@ -308,6 +315,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
     private string _videoCodec = "h264";
+
+    public string PriorityHintText => VideoPresets.ResolvePriority(TargetFps, BitrateMbps) switch
+    {
+        StreamPriority.FrameRate => _loc["Priority: frame rate"],
+        StreamPriority.Quality => _loc["Priority: quality"],
+        StreamPriority.Manual => _loc["Priority: manual"],
+        _ => _loc["Priority: balanced"],
+    };
+
+    public string AppVersion { get; } = GetAppVersion();
+
+    private static string GetAppVersion()
+    {
+        string? informationalVersion = typeof(MainWindowViewModel).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return string.IsNullOrWhiteSpace(informationalVersion)
+            ? "vunknown"
+            : $"v{informationalVersion.Split('+', 2)[0]}";
+    }
 
     public double CropX => _crop.X;
     public double CropY => _crop.Y;
@@ -449,7 +475,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         VirtualDevice = devPath;
         PushLiveTransform();
 
-        int mbps = BitrateMbps > 0 ? BitrateMbps : VideoPresets.AutoBitrateMbps(ResolutionPreset);
+        int mbps = VideoPresets.ResolveBitrateMbps(ResolutionPreset, TargetFps, BitrateMbps, SelectedDevice?.IsWireless ?? false);
         int orient = Portrait ? (SelectedCameraFacing == "front" ? 270 : 90) : 0;
         var config = new StreamConfig(
             Serial: serial,
@@ -467,13 +493,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ZoomMin: ZoomMin,
             ZoomMax: ZoomMax,
             InitialTorch: Torch,
-            VideoCodec: VideoCodec);
+            VideoCodec: VideoCodec,
+            VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps));
 
+        AppLog.Info("ViewModel",
+            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} bitrateMbps={mbps} " +
+            $"codec={VideoCodec} priority={VideoPresets.ResolvePriority(TargetFps, BitrateMbps)} portrait={Portrait} cam={config.CameraId}");
         _session.Start(config);
     }
 
     public async Task StopStreamAsync()
     {
+        AppLog.Info("ViewModel", $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}");
         CancelRestartDebounce();
         if (_session.IsRunning)
             await _session.StopAsync();
@@ -496,35 +527,70 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
+            string? prevSerial = SelectedDevice?.Serial;
+            AppLog.Info("ViewModel", $"RefreshDevicesAsync start prevSelected={prevSerial ?? "<none>"} prevCam={SelectedCamera?.Id ?? "<none>"}");
             IReadOnlyList<DeviceInfo> list = await _discovery.ListDevicesAsync(ct);
-            Devices.Clear();
-            foreach (DeviceInfo raw in list)
+
+            DeviceInfo? matchedCurrent = null;
+            DeviceInfo? firstReady = null;
+
+            _suppressDeviceChange = true;
+            try
             {
-                string transport = _loc[raw.IsWireless ? "Wi-Fi" : "USB"];
-                string label = raw.State == "device"
-                    ? $"{raw.Model} ({transport})"
-                    : $"{raw.Model} ({transport} - {raw.State})";
-                Devices.Add(raw with { Label = label });
+                SelectedDevice = null;
+                Devices.Clear();
+                foreach (DeviceInfo raw in list)
+                {
+                    string transport = _loc[raw.IsWireless ? "Wi-Fi" : "USB"];
+                    string label = raw.State == "device"
+                        ? $"{raw.Model} ({transport})"
+                        : $"{raw.Model} ({transport} - {raw.State})";
+                    DeviceInfo item = raw with { Label = label };
+                    Devices.Add(item);
+
+                    if (item.State == "device")
+                    {
+                        firstReady ??= item;
+                        if (prevSerial is not null && item.Serial == prevSerial)
+                            matchedCurrent = item;
+                    }
+                }
+
+                SelectedDevice = matchedCurrent ?? firstReady;
+            }
+            finally
+            {
+                _suppressDeviceChange = false;
             }
 
             OnPropertyChanged(nameof(ViewfinderHint));
 
-            DeviceInfo? current = Devices.FirstOrDefault(d =>
-                SelectedDevice is not null && d.Serial == SelectedDevice.Serial && d.State == "device");
-            DeviceInfo? firstReady = Devices.FirstOrDefault(d => d.State == "device");
+            string? newSerial = SelectedDevice?.Serial;
+            bool deviceActuallyChanged = !string.Equals(prevSerial, newSerial, StringComparison.Ordinal);
 
-            if (current is null && firstReady is not null)
+            if (deviceActuallyChanged)
             {
-                SelectedDevice = firstReady;
+                _suppressCameraChange = true;
+                try
+                {
+                    SelectedCamera = null;
+                    Cameras.Clear();
+                }
+                finally
+                {
+                    _suppressCameraChange = false;
+                }
+
+                if (SelectedDevice is { State: "device" })
+                    await RefreshCamerasAsync(SelectedDevice.Serial, ct);
+                else
+                    RebuildCameraDependentOptions();
+
+                ScheduleRestartIfStreaming();
             }
-            else if (Devices.Count == 0 && SelectedDevice is not null)
+            else if (SelectedDevice is { State: "device" } && Cameras.Count == 0)
             {
-                SelectedDevice = null;
-                Cameras.Clear();
-            }
-            else if (current is not null && Cameras.Count == 0)
-            {
-                await RefreshCamerasAsync(current.Serial, ct);
+                await RefreshCamerasAsync(SelectedDevice.Serial, ct);
             }
         }
         catch (OperationCanceledException)
@@ -599,32 +665,35 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedDeviceChanged(DeviceInfo? oldValue, DeviceInfo? newValue)
     {
-        if (oldValue?.Serial == newValue?.Serial)
+        if (_suppressDeviceChange || oldValue?.Serial == newValue?.Serial)
             return;
 
-        Cameras.Clear();
+        _suppressCameraChange = true;
+        try
+        {
+            SelectedCamera = null;
+            Cameras.Clear();
+        }
+        finally
+        {
+            _suppressCameraChange = false;
+        }
+
         if (_autoProbe && newValue is { State: "device" })
             _ = RefreshCamerasAsync(newValue.Serial, CancellationToken.None);
+        else
+            RebuildCameraDependentOptions();
 
         ScheduleRestartIfStreaming();
     }
 
     partial void OnSelectedCameraChanged(CameraInfo? oldValue, CameraInfo? newValue)
     {
-        if (oldValue?.Id == newValue?.Id)
+        if (_suppressCameraChange || oldValue?.Id == newValue?.Id)
             return;
 
         bool initialDefaultProbe = oldValue is null && newValue is not null && newValue.Facing == SelectedCameraFacing;
-        if (newValue is not null)
-        {
-            SelectedCameraFacing = newValue.Facing;
-            ZoomMin = newValue.ZoomMin;
-            ZoomMax = newValue.ZoomMax;
-            SetZoomInternal(Zoom, sendToWorker: false);
-        }
-
-        if (!initialDefaultProbe)
-            ScheduleRestartIfStreaming();
+        ApplySelectedCamera(newValue, triggerRestart: !initialDefaultProbe);
     }
 
     partial void OnTorchChanged(bool value)
@@ -636,7 +705,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnMirrorChanged(bool value) => PushLiveTransform();
     partial void OnFlip180Changed(bool value) => PushLiveTransform();
     partial void OnPortraitChanged(bool value) => ScheduleRestartIfStreaming();
-    partial void OnAspectRatioChanged(string value) => ScheduleRestartIfStreaming();
+    partial void OnAspectRatioChanged(string value)
+    {
+        RebuildResolutionOptions();
+        ScheduleRestartIfStreaming();
+    }
 
     partial void OnSelectedResolutionChanged(PresetOption? value)
     {
@@ -681,21 +754,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 return;
 
             string? prevId = SelectedCamera?.Id;
-            Cameras.Clear();
-            foreach (CameraInfo raw in list)
+            CameraInfo chosen;
+
+            _suppressCameraChange = true;
+            try
             {
-                string facingLabel = raw.Facing switch
+                SelectedCamera = null;
+                Cameras.Clear();
+                foreach (CameraInfo raw in list)
                 {
-                    "back" => _loc["Back"],
-                    "front" => _loc["Front"],
-                    "external" => _loc["External"],
-                    _ => raw.Facing,
-                };
-                Cameras.Add(raw with { Label = $"#{raw.Id} · {facingLabel} ({raw.MaxResolution})" });
+                    string facingLabel = raw.Facing switch
+                    {
+                        "back" => _loc["Back"],
+                        "front" => _loc["Front"],
+                        "external" => _loc["External"],
+                        _ => raw.Facing,
+                    };
+                    Cameras.Add(raw with { Label = $"#{raw.Id} · {facingLabel} ({raw.MaxResolution})" });
+                }
+
+                CameraInfo? match = prevId is not null ? Cameras.FirstOrDefault(c => c.Id == prevId) : null;
+                chosen = match ?? Cameras[0];
+                SelectedCamera = chosen;
+            }
+            finally
+            {
+                _suppressCameraChange = false;
             }
 
-            CameraInfo? match = prevId is not null ? Cameras.FirstOrDefault(c => c.Id == prevId) : null;
-            SelectedCamera = match ?? Cameras[0];
+            bool initialDefaultProbe = prevId is null && chosen.Facing == SelectedCameraFacing;
+            bool triggerRestart = !initialDefaultProbe && !string.Equals(prevId, chosen.Id, StringComparison.Ordinal);
+            ApplySelectedCamera(chosen, triggerRestart);
         }
         catch (OperationCanceledException)
         {
@@ -706,27 +795,112 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RebuildLocalizedOptions()
+    private void ApplySelectedCamera(CameraInfo? camera, bool triggerRestart)
+    {
+        if (camera is not null)
+        {
+            SelectedCameraFacing = camera.Facing;
+            ZoomMin = camera.ZoomMin;
+            ZoomMax = camera.ZoomMax;
+            SetZoomInternal(Zoom, sendToWorker: false);
+        }
+
+        RebuildCameraDependentOptions();
+
+        if (triggerRestart)
+            ScheduleRestartIfStreaming();
+    }
+
+    private void RebuildCameraDependentOptions()
     {
         _suppressConfigRestart = true;
         try
         {
-            ResolutionOptions.Clear();
+            RebuildFpsOptionsLocked();
+            RebuildResolutionOptionsLocked();
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+    }
+
+    private void RebuildResolutionOptions()
+    {
+        _suppressConfigRestart = true;
+        try
+        {
+            RebuildResolutionOptionsLocked();
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+    }
+
+    private void RebuildFpsOptionsLocked()
+    {
+        SelectedFps = null;
+        FpsOptions.Clear();
+        FpsOptions.Add(new(0, _loc["Auto"]));
+        foreach (int fps in VideoPresets.GetSupportedFpsOptions(SelectedCamera))
+            FpsOptions.Add(new(fps, $"{fps} fps"));
+
+        if (_targetFps != 0 && FpsOptions.All(o => o.Value != _targetFps))
+        {
+            int fallback = FpsOptions
+                .Where(o => o.Value > 0 && o.Value <= _targetFps)
+                .Select(o => o.Value)
+                .DefaultIfEmpty(0)
+                .Max();
+            _targetFps = fallback;
+            OnPropertyChanged(nameof(TargetFps));
+            OnPropertyChanged(nameof(PriorityHintText));
+        }
+
+        SelectedFps = FpsOptions.FirstOrDefault(o => o.Value == _targetFps) ?? FpsOptions[0];
+    }
+
+    private void RebuildResolutionOptionsLocked()
+    {
+        SelectedResolution = null;
+        ResolutionOptions.Clear();
+
+        IReadOnlyList<FrameDimensions> hwSizes = VideoPresets.FilterSizesForAspectAndFps(SelectedCamera, AspectRatio, _targetFps);
+        if (hwSizes.Count > 0)
+        {
+            foreach (FrameDimensions d in hwSizes)
+                ResolutionOptions.Add(new(VideoPresets.FormatExactSizeKey(d), VideoPresets.FormatExactSizeLabel(d)));
+        }
+        else
+        {
             ResolutionOptions.Add(new("max", _loc["Max"]));
             ResolutionOptions.Add(new("4k", "4K"));
             ResolutionOptions.Add(new("1440p", "1440p"));
             ResolutionOptions.Add(new("1080p", "1080p"));
             ResolutionOptions.Add(new("720p", "720p"));
             ResolutionOptions.Add(new("480p", "480p"));
-            SelectedResolution = ResolutionOptions.FirstOrDefault(o => o.Key == _resolutionPreset) ?? ResolutionOptions[3];
+        }
 
-            FpsOptions.Clear();
-            FpsOptions.Add(new(0, _loc["Auto"]));
-            FpsOptions.Add(new(30, _loc["30 fps"]));
-            FpsOptions.Add(new(60, _loc["60 fps"]));
-            FpsOptions.Add(new(120, _loc["120 fps"]));
-            SelectedFps = FpsOptions.FirstOrDefault(o => o.Value == _targetFps) ?? FpsOptions[0];
+        string bestKey = VideoPresets.SelectBestResolutionKey(ResolutionOptions.Select(o => o.Key).ToList(), _resolutionPreset);
+        if (!string.Equals(_resolutionPreset, bestKey, StringComparison.Ordinal))
+        {
+            _resolutionPreset = bestKey;
+            OnPropertyChanged(nameof(ResolutionPreset));
+        }
 
+        SelectedResolution = ResolutionOptions.FirstOrDefault(o => o.Key == _resolutionPreset) ?? ResolutionOptions[0];
+    }
+
+    private void RebuildLocalizedOptions()
+    {
+        _suppressConfigRestart = true;
+        try
+        {
+            RebuildFpsOptionsLocked();
+            RebuildResolutionOptionsLocked();
+
+            SelectedBitrate = null;
             BitrateOptions.Clear();
             BitrateOptions.Add(new(0, _loc["Auto"]));
             BitrateOptions.Add(new(6, "6 Mbps"));
@@ -736,6 +910,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BitrateOptions.Add(new(40, "40 Mbps"));
             SelectedBitrate = BitrateOptions.FirstOrDefault(o => o.Value == _bitrateMbps) ?? BitrateOptions[0];
 
+            SelectedCodec = null;
             CodecOptions.Clear();
             CodecOptions.Add(new("h264", "H.264"));
             CodecOptions.Add(new("h265", "H.265"));
@@ -767,6 +942,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ViewfinderTitle));
         OnPropertyChanged(nameof(ViewfinderHint));
         OnPropertyChanged(nameof(StatusPillText));
+        OnPropertyChanged(nameof(PriorityHintText));
     }
 
     private void SetZoomInternal(double targetZoom, bool sendToWorker)
@@ -783,11 +959,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void PushLiveTransform() =>
         _session.UpdateLiveTransform(new FrameTransform(_crop, Mirror, Flip180));
 
-    private void ScheduleRestartIfStreaming()
+    private void ScheduleRestartIfStreaming([CallerMemberName] string? caller = null)
     {
         if (!IsStreamingOrStarting)
             return;
 
+        AppLog.Info("ViewModel", $"ScheduleRestartIfStreaming caller={caller ?? "<unknown>"}");
         CancelRestartDebounce();
         var cts = new CancellationTokenSource();
         _restartDebounceCts = cts;
@@ -813,6 +990,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnSessionStarted(FrameDimensions dims) => _dispatch(() =>
     {
+        AppLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
         IsStarting = false;
         IsStreaming = true;
         StreamWidth = dims.Width;
@@ -821,6 +999,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnSessionStopped() => _dispatch(async () =>
     {
+        AppLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
         IsStarting = false;
         IsStreaming = false;
         StreamWidth = 0;
@@ -841,6 +1020,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnSessionError(string message) => _dispatch(() =>
     {
+        AppLog.Error("ViewModel", $"OnSessionError: {message}");
         _pendingRestart = false;
         ErrorText = message;
     });
