@@ -6,13 +6,16 @@ namespace SlabCam.VirtualCam;
 [GeneratedComClass]
 public partial class VirtualCamMediaStream :
     IMFAttributes,
-    IMFMediaStream2,
-    IMFMediaStream,
-    IMFMediaEventGenerator,
+    IRawMFMediaStream2,
+    IRawMFMediaStream,
+    IRawMFMediaEventGenerator,
     IKsControl,
     IDisposable
 {
-    private const uint NumAllocatorSamples = 10;
+    private const uint NumAllocatorSamples = 16;
+    private const uint CreateWaitableTimerManualReset = 0x00000001;
+    private const uint CreateWaitableTimerHighResolution = 0x00000002;
+    private const uint TimerAllAccess = 0x001F0003;
 
     internal readonly MFAttributes Attributes;
     private readonly Lock _lock = new();
@@ -20,9 +23,13 @@ public partial class VirtualCamMediaStream :
     private readonly SharedFrameReader _reader = new();
     private readonly ManualResetEventSlim _stopSignal = new(false);
 
-    private IComObject<IMFMediaEventQueue>? _queue;
+    private nint _pacingTimer;
+    private nint _stopEvent;
+
+    private IComObject<IRawMFMediaEventQueue>? _queue;
     private IComObject<IMFStreamDescriptor>? _descriptor;
     private IComObject<IMFVideoSampleAllocatorEx>? _allocator;
+    private IComObject<IMFMediaType>? _mediaType;
     private MF_STREAM_STATE _state = MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
     private bool _allocatorInitialized;
 
@@ -32,7 +39,9 @@ public partial class VirtualCamMediaStream :
     private uint _fpsNum = 30;
     private uint _fpsDen = 1;
     private long _nextFrameTime100Ns;
+    private ulong _streamDeliveredSamples;
     private ulong _deliveredSamples;
+    private int _statsEndEvents;
 
     // Telemetry state for 1-second rolling summaries and transition logging.
     private FrameReadStatus _lastReadStatus = FrameReadStatus.FileMissing;
@@ -59,8 +68,9 @@ public partial class VirtualCamMediaStream :
         Attributes = new MFAttributes(nameof(VirtualCamMediaStream));
         SetRequiredStreamAttributes(Attributes.NativeObject, index);
 
-        Functions.MFCreateEventQueue(out var queue).ThrowOnError();
-        _queue = new ComObject<IMFMediaEventQueue>(queue);
+        _queue = RawMfCom.CreateEventQueue();
+        _pacingTimer = CreateWaitableTimerExW(0, 0, CreateWaitableTimerManualReset | CreateWaitableTimerHighResolution, TimerAllAccess);
+        _stopEvent = CreateEventW(0, bManualReset: true, bInitialState: false, 0);
 
         (uint W, uint H, uint Fps, Guid Subtype)[] profiles =
         [
@@ -125,6 +135,21 @@ public partial class VirtualCamMediaStream :
     public static MFSampleAllocatorUsage GetAllocatorUsage() =>
         MFSampleAllocatorUsage.MFSampleAllocatorUsage_UsesProvidedAllocator;
 
+    internal IComObject<IMFStreamDescriptor>? StreamDescriptor => _descriptor;
+
+    internal bool TryGetStreamId(out uint id)
+    {
+        lock (_lock)
+        {
+            if (_descriptor is null)
+            {
+                id = 0;
+                return false;
+            }
+            return !_descriptor.Object.GetStreamIdentifier(out id).IsError;
+        }
+    }
+
     public HRESULT SetAllocator(nint allocator)
     {
         if (allocator == 0)
@@ -139,12 +164,12 @@ public partial class VirtualCamMediaStream :
             }
 
             _allocator?.Dispose();
-            _allocator = DirectN.Extensions.Com.ComObject.FromPointer<IMFVideoSampleAllocatorEx>(allocator);
+            _allocator = RawMfCom.WrapBorrowed<IMFVideoSampleAllocatorEx>(allocator);
             return _allocator is null ? Constants.E_NOINTERFACE : Constants.S_OK;
         }
     }
 
-    public HRESULT Start(IMFMediaType? type)
+    public HRESULT Start(IMFMediaType? type, bool sendEvent = true)
     {
         lock (_lock)
         {
@@ -156,19 +181,7 @@ public partial class VirtualCamMediaStream :
 
             if (type is not null)
             {
-                if (_allocatorInitialized)
-                {
-                    _ = _allocator.Object.UninitializeSampleAllocator();
-                    _allocatorInitialized = false;
-                }
-
-                HRESULT hrAlloc = _allocator.Object.InitializeSampleAllocator(NumAllocatorSamples, type);
-                if (hrAlloc.IsError)
-                {
-                    DiagLog.Error("MediaStream", $"InitializeSampleAllocator({NumAllocatorSamples}) failed hr=0x{hrAlloc.Value:X8}");
-                    return hrAlloc;
-                }
-                _allocatorInitialized = true;
+                Interlocked.Exchange(ref _mediaType, RawMfCom.AddRefClone<IMFMediaType>(type))?.Dispose();
 
                 type.GetGUID(Constants.MF_MT_SUBTYPE, out _format).ThrowOnError();
                 if (type.TryGetSize(Constants.MF_MT_FRAME_SIZE, out uint w, out uint h) && w > 0 && h > 0)
@@ -181,30 +194,51 @@ public partial class VirtualCamMediaStream :
                     _fpsNum = num;
                     _fpsDen = den;
                 }
-
-                string fmtName = _format == Constants.MFVideoFormat_NV12 ? "NV12"
-                    : _format == Constants.MFVideoFormat_RGB32 ? "RGB32"
-                    : _format.ToString("B");
-                DiagLog.Info("MediaStream", $"Start negotiated format={fmtName} {_width}x{_height} @{_fpsNum}/{_fpsDen}fps allocatorSamples={NumAllocatorSamples}");
             }
-            else
+
+            if (!_allocatorInitialized || type is not null)
             {
-                DiagLog.Info("MediaStream", $"Start(type=null) resuming {_width}x{_height} @{_fpsNum}/{_fpsDen}fps");
+                if (_allocatorInitialized)
+                {
+                    _ = _allocator.Object.UninitializeSampleAllocator();
+                    _allocatorInitialized = false;
+                }
+
+                if (_mediaType is null)
+                {
+                    DiagLog.Error("MediaStream", "Start called with no negotiated media type -> MF_E_NOT_INITIALIZED");
+                    return Constants.MF_E_NOT_INITIALIZED;
+                }
+
+                HRESULT hrAlloc = _allocator.Object.InitializeSampleAllocator(NumAllocatorSamples, _mediaType.Object);
+                if (hrAlloc.IsError)
+                {
+                    DiagLog.Error("MediaStream", $"InitializeSampleAllocator({NumAllocatorSamples}) failed hr=0x{hrAlloc.Value:X8}");
+                    return hrAlloc;
+                }
+                _allocatorInitialized = true;
             }
 
-            _stopSignal.Reset();
+            string fmtName = _format == Constants.MFVideoFormat_NV12 ? "NV12"
+                : _format == Constants.MFVideoFormat_RGB32 ? "RGB32"
+                : _format.ToString("B");
+            DiagLog.Info("MediaStream", $"Start(type={type != null} sendEvent={sendEvent}) format={fmtName} {_width}x{_height} @{_fpsNum}/{_fpsDen}fps allocatorSamples={NumAllocatorSamples}");
+
+            ResetStopSignal();
             _nextFrameTime100Ns = 0;
+            _streamDeliveredSamples = 0;
             _statsWindowStartTick = Stopwatch.GetTimestamp();
-            _queue.Object.QueueEventParamVar((uint)MF_EVENT_TYPE.MEStreamStarted, Guid.Empty, Constants.S_OK, 0).ThrowOnError();
+            if (sendEvent)
+                _queue.Object.QueueEventParamVar((uint)MF_EVENT_TYPE.MEStreamStarted, Guid.Empty, Constants.S_OK, 0).ThrowOnError();
             _state = MF_STREAM_STATE.MF_STREAM_STATE_RUNNING;
             return Constants.S_OK;
         }
     }
 
-    public HRESULT Stop()
+    public HRESULT Stop(bool sendEvent = true)
     {
-        DiagLog.Info("MediaStream", $"Stop() deliveredSamples={_deliveredSamples}");
-        _stopSignal.Set();
+        DiagLog.Info("MediaStream", $"Stop(sendEvent={sendEvent}) streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}");
+        SignalStop();
         lock (_lock)
         {
             if (_queue is null)
@@ -216,19 +250,18 @@ public partial class VirtualCamMediaStream :
                 _allocatorInitialized = false;
             }
 
-            if (_state != MF_STREAM_STATE.MF_STREAM_STATE_STOPPED)
-            {
+            if (sendEvent && _state != MF_STREAM_STATE.MF_STREAM_STATE_STOPPED)
                 _ = _queue.Object.QueueEventParamVar((uint)MF_EVENT_TYPE.MEStreamStopped, Guid.Empty, Constants.S_OK, 0);
-                _state = MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
-            }
+
+            _state = MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
             return Constants.S_OK;
         }
     }
 
     public void Shutdown()
     {
-        DiagLog.Info("MediaStream", $"Shutdown() deliveredSamples={_deliveredSamples}");
-        _stopSignal.Set();
+        DiagLog.Info("MediaStream", $"Shutdown() streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}");
+        SignalStop();
         lock (_lock)
         {
             if (_allocatorInitialized && _allocator is not null)
@@ -242,11 +275,12 @@ public partial class VirtualCamMediaStream :
                 _queue.Dispose();
                 _queue = null;
             }
+            Interlocked.Exchange(ref _mediaType, null)?.Dispose();
             _state = MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
         }
     }
 
-    public HRESULT BeginGetEvent(IMFAsyncCallback callback, nint state)
+    public HRESULT BeginGetEvent(nint callback, nint state)
     {
         lock (_lock)
         {
@@ -254,35 +288,38 @@ public partial class VirtualCamMediaStream :
         }
     }
 
-    public HRESULT EndGetEvent(IMFAsyncResult result, out IMFMediaEvent evt)
+    public HRESULT EndGetEvent(nint result, out nint evt)
     {
         lock (_lock)
         {
             if (_queue is null)
             {
-                evt = null!;
+                evt = 0;
                 return Constants.MF_E_SHUTDOWN;
             }
-            return _queue.Object.EndGetEvent(result, out evt);
+            HRESULT hr = _queue.Object.EndGetEvent(result, out evt);
+            if (!hr.IsError)
+                Interlocked.Increment(ref _statsEndEvents);
+            return hr;
         }
     }
 
-    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out IMFMediaEvent evt)
+    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out nint evt)
     {
-        IComObject<IMFMediaEventQueue>? queue;
+        IComObject<IRawMFMediaEventQueue>? queue;
         lock (_lock)
         {
             queue = _queue;
         }
         if (queue is null)
         {
-            evt = null!;
+            evt = 0;
             return Constants.MF_E_SHUTDOWN;
         }
         return queue.Object.GetEvent((uint)flags, out evt);
     }
 
-    public HRESULT QueueEvent(uint type, in Guid extendedType, HRESULT hrStatus, nint value)
+    public HRESULT QueueEvent(uint type, in Guid extendedType, int hrStatus, nint value)
     {
         lock (_lock)
         {
@@ -292,23 +329,23 @@ public partial class VirtualCamMediaStream :
         }
     }
 
-    public HRESULT GetMediaSource(out IMFMediaSource mediaSource)
+    public HRESULT GetMediaSource(out nint mediaSource)
     {
-        mediaSource = _source;
-        return Constants.S_OK;
+        mediaSource = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(_source, typeof(IRawMFMediaSource).GUID);
+        return mediaSource != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
     }
 
-    public HRESULT GetStreamDescriptor(out IMFStreamDescriptor streamDescriptor)
+    public HRESULT GetStreamDescriptor(out nint streamDescriptor)
     {
         lock (_lock)
         {
             if (_descriptor is null)
             {
-                streamDescriptor = null!;
+                streamDescriptor = 0;
                 return Constants.MF_E_SHUTDOWN;
             }
-            streamDescriptor = _descriptor.Object;
-            return Constants.S_OK;
+            streamDescriptor = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFStreamDescriptor>(_descriptor);
+            return streamDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
@@ -331,8 +368,8 @@ public partial class VirtualCamMediaStream :
 
             return value switch
             {
-                MF_STREAM_STATE.MF_STREAM_STATE_STOPPED => Stop(),
-                MF_STREAM_STATE.MF_STREAM_STATE_RUNNING => Start(null),
+                MF_STREAM_STATE.MF_STREAM_STATE_STOPPED => Stop(sendEvent: false),
+                MF_STREAM_STATE.MF_STREAM_STATE_RUNNING => Start(null, sendEvent: false),
                 MF_STREAM_STATE.MF_STREAM_STATE_PAUSED when _state == MF_STREAM_STATE.MF_STREAM_STATE_RUNNING => SetPaused(),
                 _ => Constants.MF_E_INVALID_STATE_TRANSITION,
             };
@@ -353,11 +390,11 @@ public partial class VirtualCamMediaStream :
         double waitMs = 0;
         if (_nextFrameTime100Ns > now)
         {
-            int sleepMs = (int)Math.Min(100, (_nextFrameTime100Ns - now) / 10_000);
-            if (sleepMs > 0)
+            long remaining100Ns = Math.Min(1_000_000L, _nextFrameTime100Ns - now);
+            if (remaining100Ns >= 5_000L)
             {
                 long waitStart = Stopwatch.GetTimestamp();
-                _stopSignal.Wait(sleepMs);
+                WaitPacing(remaining100Ns);
                 waitMs = Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds;
             }
         }
@@ -379,55 +416,72 @@ public partial class VirtualCamMediaStream :
                 }
 
                 HRESULT hrAlloc = _allocator.Object.AllocateSample(out var sampleRaw);
+                if (hrAlloc == Constants.MF_E_SAMPLEALLOCATOR_EMPTY)
+                {
+                    DiagLog.Warn("MediaStream", $"AllocateSample returned MF_E_SAMPLEALLOCATOR_EMPTY at streamSample=#{_streamDeliveredSamples}; forcing GC and retrying once");
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    hrAlloc = _allocator.Object.AllocateSample(out sampleRaw);
+                }
+
                 if (hrAlloc.IsError)
                 {
-                    DiagLog.Error("MediaStream", $"AllocateSample failed hr=0x{hrAlloc.Value:X8} delivered={_deliveredSamples}");
+                    DiagLog.Error("MediaStream", $"AllocateSample failed hr=0x{hrAlloc.Value:X8} streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}");
                     return hrAlloc;
                 }
-                using var sample = new ComObject<IMFSample>(sampleRaw);
-
-                sample.Object.GetBufferByIndex(0, out var bufferRaw).ThrowOnError();
-                using var buffer = new ComObject<IMFMediaBuffer>(bufferRaw);
 
                 bool isNv12 = _format == Constants.MFVideoFormat_NV12;
-                long blitStart = Stopwatch.GetTimestamp();
-                FrameReadResult readResult = FillBuffer(buffer, _width, _height, isNv12, out bool used2D, out int pitch, out uint bufLen);
-                double blitMs = Stopwatch.GetElapsedTime(blitStart).TotalMilliseconds;
+                FrameReadResult readResult;
+                bool used2D;
+                int pitch;
+                uint bufLen;
+                double blitMs;
+                nint sampleRefProbe = 0;
 
-                long sampleTime = Functions.MFGetSystemTime();
-                _nextFrameTime100Ns = sampleTime + frameDuration;
-
-                sample.Object.SetSampleTime(sampleTime).ThrowOnError();
-                sample.Object.SetSampleDuration(frameDuration).ThrowOnError();
-
-                if (token != 0)
-                    sample.Object.SetUnknown(Constants.MFSampleExtension_Token, token).ThrowOnError();
-
-                DirectN.Extensions.Com.ComObject.WithComInstance(sample, unk =>
                 {
-                    _queue.Object.QueueEventParamUnk((uint)MF_EVENT_TYPE.MEMediaSample, Guid.Empty, Constants.S_OK, unk).ThrowOnError();
-                });
+                    using var sample = new ComObject<IMFSample>(sampleRaw);
+                    sample.Object.GetBufferByIndex(0, out var bufferRaw).ThrowOnError();
+                    using var buffer = new ComObject<IMFMediaBuffer>(bufferRaw);
 
+                    long blitStart = Stopwatch.GetTimestamp();
+                    readResult = FillBuffer(buffer, _width, _height, isNv12, out used2D, out pitch, out bufLen);
+                    blitMs = Stopwatch.GetElapsedTime(blitStart).TotalMilliseconds;
+
+                    long sampleTime = Functions.MFGetSystemTime();
+                    if (_nextFrameTime100Ns == 0 || sampleTime - _nextFrameTime100Ns > frameDuration * 2)
+                        _nextFrameTime100Ns = sampleTime + frameDuration;
+                    else
+                        _nextFrameTime100Ns += frameDuration;
+
+                    sample.Object.SetSampleTime(sampleTime).ThrowOnError();
+                    sample.Object.SetSampleDuration(frameDuration).ThrowOnError();
+
+                    if (token != 0)
+                        sample.Object.SetUnknown(Constants.MFSampleExtension_Token, token).ThrowOnError();
+
+                    DirectN.Extensions.Com.ComObject.WithComInstance(sample, unk =>
+                    {
+                        _queue.Object.QueueEventParamUnk((uint)MF_EVENT_TYPE.MEMediaSample, Guid.Empty, Constants.S_OK, unk).ThrowOnError();
+                    });
+
+                    if (_streamDeliveredSamples < 5)
+                        sampleRefProbe = DirectN.Extensions.Com.ComObject.ToComInstance(sample);
+                }
+
+                int sampleRefsAfterDispose = sampleRefProbe != 0 ? Marshal.Release(sampleRefProbe) : -1;
+
+                _streamDeliveredSamples++;
                 _deliveredSamples++;
                 double totalMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
 
-                RecordTelemetry(readResult, used2D, pitch, bufLen, isNv12, waitMs, blitMs, totalMs, token);
-
-                if ((_deliveredSamples % 60) == 0)
-                {
-                    long gcStart = Stopwatch.GetTimestamp();
-                    GC.Collect(0, GCCollectionMode.Optimized);
-                    double gcMs = Stopwatch.GetElapsedTime(gcStart).TotalMilliseconds;
-                    if (gcMs >= 5.0)
-                        DiagLog.Warn("MediaStream", $"GC.Collect(0) took {gcMs:F2}ms at sample #{_deliveredSamples}");
-                }
+                RecordTelemetry(readResult, used2D, pitch, bufLen, isNv12, waitMs, blitMs, totalMs, token, sampleRefsAfterDispose);
 
                 return Constants.S_OK;
             }
         }
         catch (Exception ex)
         {
-            DiagLog.Error("MediaStream", $"RequestSample threw exception at sample #{_deliveredSamples}", ex);
+            DiagLog.Error("MediaStream", $"RequestSample threw exception at streamSample=#{_streamDeliveredSamples} total=#{_deliveredSamples}", ex);
             return ex.HResult;
         }
     }
@@ -441,14 +495,15 @@ public partial class VirtualCamMediaStream :
         double waitMs,
         double blitMs,
         double totalMs,
-        nint token)
+        nint token,
+        int sampleRefsAfterDispose)
     {
-        if (_deliveredSamples <= 5)
+        if (_streamDeliveredSamples <= 5)
         {
             DiagLog.Info("MediaStream", string.Create(CultureInfo.InvariantCulture,
-                $"Sample #{_deliveredSamples}: status={read.Status} src={read.SrcWidth}x{read.SrcHeight} dst={_width}x{_height}({(isNv12 ? "NV12" : "RGB32")}) " +
+                $"Sample #{_streamDeliveredSamples} (total={_deliveredSamples}): status={read.Status} src={read.SrcWidth}x{read.SrcHeight} dst={_width}x{_height}({(isNv12 ? "NV12" : "RGB32")}) " +
                 $"lock={(used2D ? "2D" : "1D")} pitch={pitch} bufLen={bufLen} seq={read.FrameSeq} hbAge={read.HeartbeatAgeMs:F1}ms " +
-                $"wait={waitMs:F1}ms blit={blitMs:F2}ms total={totalMs:F1}ms token=0x{token:X}"));
+                $"wait={waitMs:F1}ms blit={blitMs:F2}ms total={totalMs:F1}ms refs={sampleRefsAfterDispose} token=0x{token:X}"));
         }
 
         if (read.Status != _lastReadStatus)
@@ -501,8 +556,9 @@ public partial class VirtualCamMediaStream :
         {
             double avgWait = _statsDelivered > 0 ? _statsWaitSumMs / _statsDelivered : 0;
             double avgBlit = _statsDelivered > 0 ? _statsBlitSumMs / _statsDelivered : 0;
+            int endEvents = Interlocked.Exchange(ref _statsEndEvents, 0);
             DiagLog.Info("MediaStream", string.Create(CultureInfo.InvariantCulture,
-                $"STATS 1s: delivered={_statsDelivered} ({_statsDelivered / elapsedSec:F1}fps) live={_statsLive} standby={_statsStandby} " +
+                $"STATS 1s: delivered={_statsDelivered} ({_statsDelivered / elapsedSec:F1}fps) endEvt={endEvents} live={_statsLive} standby={_statsStandby} " +
                 $"dupSeq={_statsDupSeq} skippedSeq={_statsSkippedSeq} avgWait={avgWait:F1}ms maxWait={_statsWaitMaxMs:F1}ms " +
                 $"avgBlit={avgBlit:F2}ms maxBlit={_statsBlitMaxMs:F2}ms maxTotal={_statsTotalMaxMs:F1}ms " +
                 $"seq={_lastFrameSeq} src={_lastSrcW}x{_lastSrcH} dst={_width}x{_height}({(isNv12 ? "NV12" : "RGB32")}) hbAge={_lastHeartbeatAgeMs:F0}ms"));
@@ -592,16 +648,82 @@ public partial class VirtualCamMediaStream :
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
     }
 
+    private void ResetStopSignal()
+    {
+        _stopSignal.Reset();
+        if (_stopEvent != 0)
+            _ = ResetEvent(_stopEvent);
+    }
+
+    private void SignalStop()
+    {
+        _stopSignal.Set();
+        if (_stopEvent != 0)
+            _ = SetEvent(_stopEvent);
+    }
+
+    private unsafe void WaitPacing(long remaining100Ns)
+    {
+        nint timer = _pacingTimer;
+        nint stopEvt = _stopEvent;
+        if (timer != 0 && stopEvt != 0)
+        {
+            long dueTime = -remaining100Ns;
+            if (SetWaitableTimer(timer, ref dueTime, 0, 0, 0, false))
+            {
+                nint* handles = stackalloc nint[2];
+                handles[0] = stopEvt;
+                handles[1] = timer;
+                _ = WaitForMultipleObjects(2, handles, false, 150);
+                return;
+            }
+        }
+
+        _stopSignal.Wait((int)Math.Max(1, remaining100Ns / 10_000));
+    }
+
     public void Dispose()
     {
         Shutdown();
         _reader.Dispose();
         _stopSignal.Dispose();
+        nint timer = Interlocked.Exchange(ref _pacingTimer, 0);
+        if (timer != 0)
+            _ = CloseHandle(timer);
+        nint stopEvt = Interlocked.Exchange(ref _stopEvent, 0);
+        if (stopEvt != 0)
+            _ = CloseHandle(stopEvt);
         Attributes.Dispose();
+        Interlocked.Exchange(ref _mediaType, null)?.Dispose();
         Interlocked.Exchange(ref _descriptor, null)?.Dispose();
         Interlocked.Exchange(ref _allocator, null)?.Dispose();
         GC.SuppressFinalize(this);
     }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint CreateWaitableTimerExW(nint lpTimerAttributes, nint lpTimerName, uint dwFlags, uint dwDesiredAccess);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWaitableTimer(nint hTimer, ref long lpDueTime, int lPeriod, nint pfnCompletionRoutine, nint lpArgToCompletionRoutine, [MarshalAs(UnmanagedType.Bool)] bool fResume);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial nint CreateEventW(nint lpEventAttributes, [MarshalAs(UnmanagedType.Bool)] bool bManualReset, [MarshalAs(UnmanagedType.Bool)] bool bInitialState, nint lpName);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetEvent(nint hEvent);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ResetEvent(nint hEvent);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static unsafe partial uint WaitForMultipleObjects(uint nCount, nint* lpHandles, [MarshalAs(UnmanagedType.Bool)] bool bWaitAll, uint dwMilliseconds);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(nint hObject);
 
     HRESULT IMFAttributes.Compare(IMFAttributes? pTheirs, MF_ATTRIBUTES_MATCH_TYPE MatchType, out BOOL pbResult) => ((IMFAttributes)Attributes).Compare(pTheirs, MatchType, out pbResult);
     HRESULT IMFAttributes.CompareItem(in Guid guidKey, in PROPVARIANT Value, out BOOL pbResult) => ((IMFAttributes)Attributes).CompareItem(guidKey, Value, out pbResult);

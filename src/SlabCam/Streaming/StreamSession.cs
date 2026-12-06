@@ -596,6 +596,8 @@ public sealed partial class StreamSession : IAsyncDisposable
                 "-hide_banner",
                 "-loglevel", "warning",
                 "-flags", "low_delay",
+                "-fpsprobesize", "0",
+                "-analyzeduration", "100000",
                 "-f", "h264",
                 "-i", "pipe:0",
                 "-fps_mode", "passthrough",

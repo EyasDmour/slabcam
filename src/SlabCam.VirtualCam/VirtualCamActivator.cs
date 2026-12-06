@@ -32,8 +32,8 @@ public partial class VirtualCamActivator : IMFActivate, IMFAttributes, IDisposab
             _ = _attributes.NativeObject.GetCount(out uint attrCount);
             DiagLog.Info("Activator", $"ActivateObject riid={riid:B} attrCount={attrCount} {clientInfo}");
 
-            if (riid == typeof(IMFMediaSourceEx).GUID ||
-                riid == typeof(IMFMediaSource).GUID ||
+            if (riid == typeof(IRawMFMediaSourceEx).GUID ||
+                riid == typeof(IRawMFMediaSource).GUID ||
                 riid == typeof(IUnknown).GUID)
             {
                 var source = new VirtualCamMediaSource();

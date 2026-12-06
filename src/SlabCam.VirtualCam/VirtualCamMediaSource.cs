@@ -5,9 +5,9 @@ namespace SlabCam.VirtualCam;
 [GeneratedComClass]
 public partial class VirtualCamMediaSource :
     IMFAttributes,
-    IMFMediaSourceEx,
-    IMFMediaSource,
-    IMFMediaEventGenerator,
+    IRawMFMediaSourceEx,
+    IRawMFMediaSource,
+    IRawMFMediaEventGenerator,
     IMFSampleAllocatorControl,
     IMFGetService,
     IKsControl,
@@ -17,7 +17,7 @@ public partial class VirtualCamMediaSource :
     private readonly MFAttributes _attributes;
     private readonly VirtualCamMediaStream[] _streams;
     private readonly ConcurrentDictionary<string, int> _seenKsKeys = new();
-    private ComObject<IMFMediaEventQueue>? _queue;
+    private IComObject<IRawMFMediaEventQueue>? _queue;
     private ComObject<IMFPresentationDescriptor>? _presentationDescriptor;
 
     public VirtualCamMediaSource()
@@ -42,16 +42,16 @@ public partial class VirtualCamMediaSource :
         using var descriptors = new ComObjectArray<IMFStreamDescriptor>(_streams.Length, false);
         for (int i = 0; i < descriptors.Length; i++)
         {
-            _streams[i].GetStreamDescriptor(out var desc).ThrowOnError();
-            descriptors[i] = new ComObject<IMFStreamDescriptor>(desc, false);
+            IComObject<IMFStreamDescriptor> desc = _streams[i].StreamDescriptor
+                ?? throw new InvalidOperationException($"Stream {i} has no descriptor.");
+            descriptors[i] = new ComObject<IMFStreamDescriptor>(desc.Object, false);
         }
 
         using var pinnedDescriptors = descriptors.Pin();
         Functions.MFCreatePresentationDescriptor(descriptors.Length, pinnedDescriptors.Pointer, out var pdObj).ThrowOnError();
         _presentationDescriptor = new ComObject<IMFPresentationDescriptor>(pdObj);
 
-        Functions.MFCreateEventQueue(out var queue).ThrowOnError();
-        _queue = new ComObject<IMFMediaEventQueue>(queue);
+        _queue = RawMfCom.CreateEventQueue();
         DiagLog.Info("MediaSource", $"ctor() ready streams={_streams.Length}");
     }
 
@@ -59,17 +59,13 @@ public partial class VirtualCamMediaSource :
     {
         for (int i = 0; i < _streams.Length; i++)
         {
-            if (_streams[i].GetStreamDescriptor(out var descriptor).IsError)
-                return -1;
-            if (descriptor.GetStreamIdentifier(out var sid).IsError)
-                return -1;
-            if (sid == id)
+            if (_streams[i].TryGetStreamId(out uint sid) && sid == id)
                 return i;
         }
         return -1;
     }
 
-    public HRESULT BeginGetEvent(IMFAsyncCallback callback, nint state)
+    public HRESULT BeginGetEvent(nint callback, nint state)
     {
         lock (_lock)
         {
@@ -85,13 +81,13 @@ public partial class VirtualCamMediaSource :
         }
     }
 
-    public HRESULT EndGetEvent(IMFAsyncResult result, out IMFMediaEvent evt)
+    public HRESULT EndGetEvent(nint result, out nint evt)
     {
         lock (_lock)
         {
             if (_queue is null)
             {
-                evt = null!;
+                evt = 0;
                 DiagLog.Warn("MediaSource", "EndGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
@@ -102,9 +98,9 @@ public partial class VirtualCamMediaSource :
         }
     }
 
-    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out IMFMediaEvent evt)
+    public HRESULT GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS flags, out nint evt)
     {
-        ComObject<IMFMediaEventQueue>? queue;
+        IComObject<IRawMFMediaEventQueue>? queue;
         lock (_lock)
         {
             queue = _queue;
@@ -112,7 +108,7 @@ public partial class VirtualCamMediaSource :
 
         if (queue is null)
         {
-            evt = null!;
+            evt = 0;
             DiagLog.Warn("MediaSource", "GetEvent -> MF_E_SHUTDOWN");
             return Constants.MF_E_SHUTDOWN;
         }
@@ -123,7 +119,7 @@ public partial class VirtualCamMediaSource :
         return hr;
     }
 
-    public HRESULT QueueEvent(uint type, in Guid extendedType, HRESULT hrStatus, nint value)
+    public HRESULT QueueEvent(uint type, in Guid extendedType, int hrStatus, nint value)
     {
         lock (_lock)
         {
@@ -139,19 +135,27 @@ public partial class VirtualCamMediaSource :
         }
     }
 
-    public HRESULT CreatePresentationDescriptor(out IMFPresentationDescriptor presentationDescriptor)
+    public HRESULT CreatePresentationDescriptor(out nint presentationDescriptor)
     {
         lock (_lock)
         {
             if (_presentationDescriptor is null)
             {
-                presentationDescriptor = null!;
+                presentationDescriptor = 0;
                 DiagLog.Warn("MediaSource", "CreatePresentationDescriptor -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            HRESULT hr = _presentationDescriptor.Object.Clone(out presentationDescriptor);
+            HRESULT hr = _presentationDescriptor.Object.Clone(out var clonedObj);
+            if (hr.IsError)
+            {
+                presentationDescriptor = 0;
+                DiagLog.Warn("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
+                return hr;
+            }
+            using var cloned = new ComObject<IMFPresentationDescriptor>(clonedObj);
+            presentationDescriptor = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFPresentationDescriptor>(cloned);
             DiagLog.Info("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
-            return hr;
+            return presentationDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
@@ -189,23 +193,27 @@ public partial class VirtualCamMediaSource :
         }
     }
 
-    public unsafe HRESULT Start(IMFPresentationDescriptor? presentationDescriptor, nint guidTimeFormat, nint startPosition)
+    public unsafe HRESULT Start(nint pPresentationDescriptor, nint guidTimeFormat, nint startPosition)
     {
-        DiagLog.Info("MediaSource", $"Start(pd={presentationDescriptor != null} guidTimeFormat=0x{guidTimeFormat:X} startPos=0x{startPosition:X})");
-        if (presentationDescriptor is null)
+        DiagLog.Info("MediaSource", $"Start(pd=0x{pPresentationDescriptor:X} guidTimeFormat=0x{guidTimeFormat:X} startPos=0x{startPosition:X})");
+        if (pPresentationDescriptor == 0)
             return Constants.E_POINTER;
 
         if (guidTimeFormat != 0 && *(Guid*)guidTimeFormat != Guid.Empty)
         {
             DiagLog.Warn("MediaSource", $"Start unsupported guidTimeFormat={*(Guid*)guidTimeFormat:B}");
-            return Constants.E_INVALIDARG;
+            return Constants.MF_E_UNSUPPORTED_TIME_FORMAT;
         }
 
         try
         {
+            using var presentationDescriptor = RawMfCom.WrapBorrowed<IMFPresentationDescriptor>(pPresentationDescriptor);
+            if (presentationDescriptor is null)
+                return Constants.E_NOINTERFACE;
+
             lock (_lock)
             {
-                ComObject<IMFMediaEventQueue>? queue = _queue;
+                IComObject<IRawMFMediaEventQueue>? queue = _queue;
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
                 {
@@ -213,7 +221,7 @@ public partial class VirtualCamMediaSource :
                     return Constants.MF_E_SHUTDOWN;
                 }
 
-                presentationDescriptor.GetStreamDescriptorCount(out uint count).ThrowOnError();
+                presentationDescriptor.Object.GetStreamDescriptorCount(out uint count).ThrowOnError();
                 if (count != _streams.Length)
                 {
                     DiagLog.Warn("MediaSource", $"Start stream count mismatch got={count} expected={_streams.Length}");
@@ -224,7 +232,7 @@ public partial class VirtualCamMediaSource :
 
                 for (uint i = 0; i < count; i++)
                 {
-                    presentationDescriptor.GetStreamDescriptorByIndex(i, out BOOL selected, out var descObj).ThrowOnError();
+                    presentationDescriptor.Object.GetStreamDescriptorByIndex(i, out BOOL selected, out var descObj).ThrowOnError();
                     using var descriptor = new ComObject<IMFStreamDescriptor>(descObj);
                     descriptor.Object.GetStreamIdentifier(out uint id).ThrowOnError();
 
@@ -236,19 +244,18 @@ public partial class VirtualCamMediaSource :
                     using var _ = new ComObject<IMFStreamDescriptor>(thisDescObj);
                     _streams[index].GetStreamState(out MF_STREAM_STATE state).ThrowOnError();
 
-                    bool currentlySelected = wasSelected && state != MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
-                    DiagLog.Info("MediaSource", $"Start stream[{index}] id={id} selected={selected} wasSelected={wasSelected} state={state} currentlySelected={currentlySelected}");
+                    DiagLog.Info("MediaSource", $"Start stream[{index}] id={id} selected={selected} wasSelected={wasSelected} state={state}");
 
                     if (selected)
                     {
                         pd.Object.SelectStream((uint)index).ThrowOnError();
 
-                        MF_EVENT_TYPE streamEvent = currentlySelected
+                        MF_EVENT_TYPE streamEvent = wasSelected
                             ? MF_EVENT_TYPE.MEUpdatedStream
                             : MF_EVENT_TYPE.MENewStream;
 
                         DiagLog.Info("MediaSource", $"Start queueing {streamEvent} for stream[{index}]");
-                        DirectN.Extensions.Com.ComObject.WithComInstanceOfType<IMFMediaStream>(
+                        DirectN.Extensions.Com.ComObject.WithComInstanceOfType<IRawMFMediaStream>(
                             _streams[index],
                             unk => queue.Object.QueueEventParamUnk((uint)streamEvent, Guid.Empty, Constants.S_OK, unk).ThrowOnError(),
                             createIfNeeded: true);
@@ -258,13 +265,13 @@ public partial class VirtualCamMediaSource :
                         handler.Object.GetCurrentMediaType(out var typeObj).ThrowOnError();
                         using var type = new ComObject<IMFMediaType>(typeObj);
 
-                        _streams[index].Start(type.Object).ThrowOnError();
+                        _streams[index].Start(type.Object, sendEvent: true).ThrowOnError();
                     }
-                    else if (currentlySelected)
+                    else if (wasSelected)
                     {
                         DiagLog.Info("MediaSource", $"Start deselecting & stopping stream[{index}]");
                         pd.Object.DeselectStream((uint)index).ThrowOnError();
-                        _streams[index].Stop().ThrowOnError();
+                        _streams[index].Stop(sendEvent: false).ThrowOnError();
                     }
                 }
 
@@ -289,7 +296,7 @@ public partial class VirtualCamMediaSource :
         {
             lock (_lock)
             {
-                ComObject<IMFMediaEventQueue>? queue = _queue;
+                IComObject<IRawMFMediaEventQueue>? queue = _queue;
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
                 {
@@ -300,7 +307,7 @@ public partial class VirtualCamMediaSource :
                 long now = Functions.MFGetSystemTime();
                 for (int i = 0; i < _streams.Length; i++)
                 {
-                    _streams[i].Stop().ThrowOnError();
+                    _streams[i].Stop(sendEvent: true).ThrowOnError();
                     pd.Object.DeselectStream((uint)i).ThrowOnError();
                 }
 
@@ -318,25 +325,25 @@ public partial class VirtualCamMediaSource :
         }
     }
 
-    public HRESULT GetSourceAttributes(out IMFAttributes attributes)
+    public HRESULT GetSourceAttributes(out nint attributes)
     {
-        attributes = _attributes;
-        return Constants.S_OK;
+        attributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(_attributes.NativeObject);
+        return attributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
     }
 
-    public HRESULT GetStreamAttributes(uint streamIdentifier, out IMFAttributes attributes)
+    public HRESULT GetStreamAttributes(uint streamIdentifier, out nint attributes)
     {
         lock (_lock)
         {
             int index = GetStreamIndexById(streamIdentifier);
             if (index < 0)
             {
-                attributes = null!;
+                attributes = 0;
                 DiagLog.Warn("MediaSource", $"GetStreamAttributes({streamIdentifier}) -> E_FAIL");
                 return Constants.E_FAIL;
             }
-            attributes = _streams[index].Attributes;
-            return Constants.S_OK;
+            attributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(_streams[index].Attributes.NativeObject);
+            return attributes != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
 
