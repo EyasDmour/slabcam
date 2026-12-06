@@ -4,6 +4,7 @@
 /bin/*
 !/bin/build
 !/bin/test
+!/bin/build-linux
 !/bin/build-windows
 !/bin/build-windows.ps1
 !/bin/build-windows.cmd

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+version="${SLABCAM_VERSION:-0.1.0}"
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
@@ -25,11 +26,15 @@ mkdir -p "$cache_dir"
 rm -rf "$stage_dir" "$zip_path"
 mkdir -p "$stage_dir" "$tools_dir"
 
-echo "==> Publishing self-contained SlabCam for win-x64..."
+echo "==> Publishing self-contained SlabCam v$version for win-x64..."
 dotnet publish "$root/src/SlabCam/SlabCam.csproj" \
   -c Release -r win-x64 --self-contained true \
+  -p:Version="$version" \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:DebugType=None -p:DebugSymbols=false \
   -o "$stage_dir"
+
+rm -f "$stage_dir"/*.pdb
 
 echo "==> Bundling scrcpy v5.0.1 (adb + scrcpy-server) and ffmpeg.exe..."
 if [[ ! -f "$cache_dir/scrcpy-win64-v5.0.1.zip" ]]; then
@@ -49,6 +54,7 @@ fi
 
 unzip -q -j "$cache_dir/scrcpy-win64-v5.0.1.zip" "scrcpy-win64-v5.0.1/*" -d "$tools_dir"
 unzip -q -j "$cache_dir/ffmpeg-win64.zip" "*/bin/ffmpeg.exe" -d "$tools_dir"
+cp "$root/LICENSE" "$stage_dir/LICENSE"
 cp "$root/THIRD-PARTY-NOTICES.md" "$stage_dir/THIRD-PARTY-NOTICES.md"
 
 cat <<'EOF' >"$stage_dir/README-Windows.txt"

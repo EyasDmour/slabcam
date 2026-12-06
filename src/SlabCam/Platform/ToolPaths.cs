@@ -6,21 +6,19 @@ public static class ToolPaths
 {
     public static string FindBundledTool(string name)
     {
-        string baseDir = AppContext.BaseDirectory;
         string exeName = OperatingSystem.IsWindows() && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? name + ".exe"
             : name;
 
-        string[] localCandidates =
-        [
-            Path.Combine(baseDir, exeName),
-            Path.Combine(baseDir, "tools", exeName),
-        ];
-
-        foreach (string candidate in localCandidates)
+        foreach (string baseDir in GetBaseDirectories())
         {
-            if (File.Exists(candidate))
-                return Path.GetFullPath(candidate);
+            string direct = Path.Combine(baseDir, exeName);
+            if (File.Exists(direct))
+                return Path.GetFullPath(direct);
+
+            string inTools = Path.Combine(baseDir, "tools", exeName);
+            if (File.Exists(inTools))
+                return Path.GetFullPath(inTools);
         }
 
         return FindOnPath(exeName);
@@ -28,12 +26,12 @@ public static class ToolPaths
 
     public static string FindScrcpyServerJar()
     {
-        string baseDir = AppContext.BaseDirectory;
-        List<string> candidates =
-        [
-            Path.Combine(baseDir, "scrcpy-server"),
-            Path.Combine(baseDir, "tools", "scrcpy-server"),
-        ];
+        List<string> candidates = [];
+        foreach (string baseDir in GetBaseDirectories())
+        {
+            candidates.Add(Path.Combine(baseDir, "scrcpy-server"));
+            candidates.Add(Path.Combine(baseDir, "tools", "scrcpy-server"));
+        }
 
         string scrcpyBin = FindBundledTool("scrcpy");
         if (!string.IsNullOrEmpty(scrcpyBin))
@@ -68,6 +66,49 @@ public static class ToolPaths
         foreach (string arg in args)
             psi.ArgumentList.Add(arg);
         return psi;
+    }
+
+    private static List<string> GetBaseDirectories()
+    {
+        List<string> dirs = [];
+        AddUniqueDir(dirs, AppContext.BaseDirectory);
+
+        string? processPath = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(processPath))
+        {
+            AddUniqueDir(dirs, Path.GetDirectoryName(processPath));
+            try
+            {
+                FileSystemInfo? resolved = File.ResolveLinkTarget(processPath, returnFinalTarget: true);
+                if (resolved is not null)
+                    AddUniqueDir(dirs, Path.GetDirectoryName(resolved.FullName));
+            }
+            catch
+            {
+                // Best-effort symlink resolution.
+            }
+        }
+
+        return dirs;
+    }
+
+    private static void AddUniqueDir(List<string> dirs, string? candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+            return;
+
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
+        StringComparison cmp = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        foreach (string existing in dirs)
+        {
+            if (string.Equals(existing, full, cmp))
+                return;
+        }
+
+        dirs.Add(full);
     }
 
     private static string FindOnPath(string exeName)

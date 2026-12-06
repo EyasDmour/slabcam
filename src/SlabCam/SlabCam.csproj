@@ -10,11 +10,12 @@
     <IsAotCompatible>false</IsAotCompatible>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/slabcam.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- The .dat.gz exclusion keeps the Obamify target from being embedded twice. -->
-    <AvaloniaResource Include="Assets\**" Exclude="Assets\i18n\**;Assets\*.dat.gz" />
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\i18n\**;Assets\*.dat.gz;Assets\slabcam.ico" />
     <EmbeddedResource Include="Assets\i18n\*.json" />
     <EmbeddedResource Include="Assets\*.dat.gz" />
   </ItemGroup>

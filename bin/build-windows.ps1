@@ -6,6 +6,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$version = if ($env:SLABCAM_VERSION) { $env:SLABCAM_VERSION } else { '0.1.0' }
 $distDir = Join-Path $root 'dist'
 $stageDir = Join-Path $distDir 'slabcam-win64'
 $toolsDir = Join-Path $stageDir 'tools'
@@ -26,18 +27,22 @@ if (Test-Path -LiteralPath $zipPath) {
 }
 New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
 
-Write-Host '==> Publishing self-contained SlabCam for win-x64...'
+Write-Host "==> Publishing self-contained SlabCam v$version for win-x64..."
 $appProj = Join-Path (Join-Path (Join-Path $root 'src') 'SlabCam') 'SlabCam.csproj'
 & dotnet publish $appProj `
     -c Release `
     -r win-x64 `
     --self-contained true `
+    "-p:Version=$version" `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
     -o $stageDir
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
 }
+Get-ChildItem -Path $stageDir -Filter '*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 function Invoke-CachedDownload {
     param(
@@ -99,6 +104,10 @@ finally {
 if (-not $ffmpegFound) {
     throw "Could not find '/bin/ffmpeg.exe' inside $ffmpegZip."
 }
+
+$licenseSrc = Join-Path $root 'LICENSE'
+$licenseDst = Join-Path $stageDir 'LICENSE'
+Copy-Item -LiteralPath $licenseSrc -Destination $licenseDst -Force
 
 $noticesSrc = Join-Path $root 'THIRD-PARTY-NOTICES.md'
 $noticesDst = Join-Path $stageDir 'THIRD-PARTY-NOTICES.md'

@@ -2,6 +2,32 @@
 
 Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows (`OBS Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 10 / C# 14** and **Avalonia 12**.
 
+## Download & Install
+
+Prebuilt releases on [**GitHub Releases**](https://github.com/EyasDmour/slabcam/releases/latest) are completely self-contained — **no .NET runtime required**, and `adb`, `scrcpy`, and `ffmpeg` are already bundled.
+
+### Windows (x64)
+
+1. Install [**OBS Studio 26+**](https://obsproject.com/) once so Windows registers the **OBS Virtual Camera** DirectShow device (OBS does not need to be open while using SlabCam).
+2. Download from [**Releases**](https://github.com/EyasDmour/slabcam/releases/latest):
+   - **Installer (recommended):** Run **`SlabCam-Setup-win64.exe`** (installs per-user without requiring Administrator rights, adds a Start Menu shortcut and uninstaller).
+   - **Portable:** Extract **`slabcam-win64.zip`** anywhere and launch **`slabcam.exe`**.
+
+### Linux (x86_64)
+
+1. Ensure the `v4l2loopback` kernel module is installed for your distro:
+   - **Arch / Omarchy:** `sudo pacman -S v4l2loopback-dkms linux-headers`
+   - **Ubuntu / Debian:** `sudo apt install v4l2loopback-dkms`
+   - **Fedora:** `sudo dnf install v4l2loopback`
+2. Download **`slabcam-linux-x64.tar.gz`** from [**Releases**](https://github.com/EyasDmour/slabcam/releases/latest) and extract:
+
+```bash
+tar -xzf slabcam-linux-x64.tar.gz
+cd slabcam-linux-x64
+./install.sh      # Installs to ~/.local/lib/slabcam, ~/.local/bin/slabcam & desktop app launcher
+# Or run directly without installing: ./slabcam
+```
+
 ## Architecture
 
 One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit test project in `tests/SlabCam.Tests/`. Every folder in `src/SlabCam/` mirrors its `SlabCam.*` namespace:
@@ -18,20 +44,19 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 
 `tests/SlabCam.Tests/` covers frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, ViewModel behavior, theming, and localization parity.
 
-## Requirements
+## Build from Source
 
-- **.NET 10 SDK** (for building from source)
-- Runtime tools on `PATH` (or bundled in `tools/` for Windows): `adb`, `scrcpy` (for `--list-cameras` + `scrcpy-server`), `ffmpeg`
+- **.NET 10 SDK**
+- Runtime tools on `PATH` when running `dotnet run` directly (or bundled automatically in `tools/` by `./bin/build-linux` and `./bin/build-windows`): `adb`, `scrcpy`, `ffmpeg`
 - **Linux:** `v4l2loopback` kernel module
 - **Windows:** OBS Studio 26+ installed once (registers `OBS Virtual Camera`; OBS does not need to be open)
-
-## Build & Run
 
 **Linux / macOS:**
 
 ```bash
 ./bin/test                 # Build Release & run all xUnit tests
 dotnet run --project src/SlabCam -c Release
+./bin/build-linux          # Build self-contained linux-x64 tarball (dist/slabcam-linux-x64.tar.gz)
 ./bin/build-windows        # Cross-build portable win-x64 zip from Linux (or Git Bash on Windows)
 ```
 
