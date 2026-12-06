@@ -101,6 +101,193 @@ public sealed class V4l2AndDiscoveryTests
         Assert.StartsWith("android.hardware.camera2.CameraAccessException:", err);
         Assert.True(StreamSession.IsTransientCameraBusyError(err));
         Assert.True(StreamSession.IsTransientCameraBusyError("CAMERA_IN_USE"));
+        Assert.True(StreamSession.IsTransientCameraBusyError("android.os.ServiceSpecificException: getCameraCharacteristics:1535: Unable to retrieve camera characteristics for unknown device 1: No such file or directory (-2) (code 3)"));
         Assert.False(StreamSession.IsTransientCameraBusyError("Unexpected scrcpy video codec header."));
+    }
+
+    [Fact]
+    public void ParseCameraSizesAndFilterResolutionsByAspectAndHighSpeed()
+    {
+        const string camSizesOut = """
+            [server] INFO: List of camera sizes:
+                --camera-id=0    (back, 4000x3000, fps={15, 24, 30, 60}, zoom-range=[0.6, 30])
+                    - 4000x3000
+                    - 3840x2160
+                    - 4000x2000
+                    - 3264x2448
+                    - 2688x1512
+                    - 1920x1920
+                    - 1920x1440
+                    - 1920x1080
+                    - 1080x1080
+                    - 1280x720
+                    - 800x600
+                    - 640x480
+                    - 320x240
+                  High speed capture (--camera-high-speed):
+                    - 1280x720 (fps={120, 240})
+                    - 1920x1080 (fps={120, 240})
+                --camera-id=1    (front, 3440x2448, fps={15, 24, 30, 60}, zoom-range=[0.9, 10])
+                    - 3440x2448
+                    - 3264x2448
+                    - 1920x1920
+                    - 1920x1440
+                    - 1920x1080
+                    - 1080x1080
+                    - 1280x720
+                    - 640x480
+            """;
+
+        IReadOnlyList<CameraInfo> cams = AdbDiscoveryService.ParseCamerasOutput(camSizesOut);
+        Assert.Equal(2, cams.Count);
+
+        CameraInfo back = cams[0];
+        Assert.Equal("0", back.Id);
+        Assert.NotNull(back.SupportedFps);
+        Assert.Equal([15, 24, 30, 60], back.SupportedFps);
+        Assert.NotNull(back.SupportedSizes);
+        Assert.Equal(new FrameDimensions(4000, 3000), back.SupportedSizes[0]);
+        Assert.NotNull(back.HighSpeedModes);
+        Assert.Equal(2, back.HighSpeedModes.Count);
+        Assert.Equal(new FrameDimensions(1920, 1080), back.HighSpeedModes[0].Size);
+        Assert.Equal([120, 240], back.HighSpeedModes[0].FpsValues);
+
+        CameraInfo front = cams[1];
+        Assert.Null(front.HighSpeedModes);
+        Assert.Equal([15, 24, 30, 60, 120, 240], VideoPresets.GetSupportedFpsOptions(back));
+        Assert.Equal([15, 24, 30, 60], VideoPresets.GetSupportedFpsOptions(front));
+
+        // 1:1 only offers actual 1:1 hardware sizes (no phantom 4K).
+        IReadOnlyList<FrameDimensions> oneByOne = VideoPresets.FilterSizesForAspectAndFps(back, "1:1", 30);
+        Assert.Equal([new FrameDimensions(1920, 1920), new FrameDimensions(1080, 1080)], oneByOne);
+
+        // Native on back excludes 1:1, 16:9, and 2:1 sizes and drops tiny <640x360 modes.
+        IReadOnlyList<FrameDimensions> backNative = VideoPresets.FilterSizesForAspectAndFps(back, "native", 30);
+        Assert.Contains(new FrameDimensions(4000, 3000), backNative);
+        Assert.Contains(new FrameDimensions(1920, 1440), backNative);
+        Assert.DoesNotContain(new FrameDimensions(1920, 1920), backNative);
+        Assert.DoesNotContain(new FrameDimensions(1920, 1080), backNative);
+        Assert.DoesNotContain(new FrameDimensions(320, 240), backNative);
+
+        // Native on front (3440x2448, 1.405) includes both 3440x2448 and 4:3 sizes while excluding 1:1 and 16:9.
+        IReadOnlyList<FrameDimensions> frontNative = VideoPresets.FilterSizesForAspectAndFps(front, "native", 30);
+        Assert.Contains(new FrameDimensions(3440, 2448), frontNative);
+        Assert.Contains(new FrameDimensions(3264, 2448), frontNative);
+        Assert.DoesNotContain(new FrameDimensions(1920, 1920), frontNative);
+        Assert.DoesNotContain(new FrameDimensions(1920, 1080), frontNative);
+
+        // 16:9 excludes 2:1 (4000x2000) and 1:1 (1920x1920).
+        IReadOnlyList<FrameDimensions> back16x9 = VideoPresets.FilterSizesForAspectAndFps(back, "16:9", 30);
+        Assert.Contains(new FrameDimensions(3840, 2160), back16x9);
+        Assert.Contains(new FrameDimensions(2688, 1512), back16x9);
+        Assert.Contains(new FrameDimensions(1920, 1080), back16x9);
+        Assert.Contains(new FrameDimensions(1280, 720), back16x9);
+        Assert.DoesNotContain(new FrameDimensions(4000, 2000), back16x9);
+        Assert.DoesNotContain(new FrameDimensions(1920, 1920), back16x9);
+
+        // High-speed FPS returns high-speed sizes regardless of aspect selection.
+        IReadOnlyList<FrameDimensions> hs120 = VideoPresets.FilterSizesForAspectAndFps(back, "1:1", 120);
+        Assert.Equal([new FrameDimensions(1920, 1080), new FrameDimensions(1280, 720)], hs120);
+
+        // Best-key mapping and exact-size auto bitrate.
+        string[] keys16x9 = back16x9.Select(VideoPresets.FormatExactSizeKey).ToArray();
+        string[] keys1x1 = oneByOne.Select(VideoPresets.FormatExactSizeKey).ToArray();
+        Assert.Equal("1920x1080", VideoPresets.SelectBestResolutionKey(keys16x9, "1080p"));
+        Assert.Equal("3840x2160", VideoPresets.SelectBestResolutionKey(keys16x9, "4k"));
+        Assert.Equal("2688x1512", VideoPresets.SelectBestResolutionKey(keys16x9, "1440p"));
+        Assert.Equal("1080x1080", VideoPresets.SelectBestResolutionKey(keys1x1, "1920x1080"));
+        Assert.Equal("1920x1920", VideoPresets.SelectBestResolutionKey(keys1x1, "3840x2160"));
+        Assert.Equal(16, VideoPresets.AutoBitrateMbps("1920x1080"));
+        Assert.Equal(32, VideoPresets.AutoBitrateMbps("3840x2160"));
+    }
+
+    [Fact]
+    public void StreamPriorityBitrateAndEncoderHints()
+    {
+        Assert.Equal(StreamPriority.Balanced, VideoPresets.ResolvePriority(0, 0));
+        Assert.Equal(StreamPriority.FrameRate, VideoPresets.ResolvePriority(240, 0));
+        Assert.Equal(StreamPriority.Quality, VideoPresets.ResolvePriority(0, 24));
+        Assert.Equal(StreamPriority.Manual, VideoPresets.ResolvePriority(60, 24));
+
+        Assert.Equal(8, VideoPresets.ResolveBitrateMbps("1920x1080", 240, 0, true));
+        Assert.Equal(16, VideoPresets.ResolveBitrateMbps("1920x1080", 240, 0, false));
+        Assert.Equal(16, VideoPresets.ResolveBitrateMbps("3840x2160", 60, 0, false));
+        Assert.Equal(8, VideoPresets.ResolveBitrateMbps("1280x720", 0, 0, true));
+        Assert.Equal(8, VideoPresets.ResolveBitrateMbps("1280x720", 240, 0, true));
+        Assert.Equal(4, VideoPresets.ResolveBitrateMbps("640x480", 120, 0, true));
+        Assert.Equal(24, VideoPresets.ResolveBitrateMbps("1920x1080", 240, 24, true));
+
+        Assert.Null(VideoPresets.BuildVideoCodecOptions(0));
+        const string codecOptions = "frame-rate:int=240,operating-rate:int=240,priority:int=0";
+        Assert.Equal(codecOptions, VideoPresets.BuildVideoCodecOptions(240));
+
+        var config = new StreamConfig(
+            Serial: "68260DLKY001UE",
+            ScrcpyVersion: "5.0.1",
+            ServerJarPath: string.Empty,
+            VirtualDevice: "/dev/video10",
+            CameraId: "0",
+            CameraFacing: "back",
+            AspectRatio: "16:9",
+            ResolutionPreset: "1920x1080",
+            TargetFps: 240,
+            BitrateBps: 8_000_000,
+            CaptureOrientation: 0,
+            InitialZoom: 1.0,
+            ZoomMin: 0.6,
+            ZoomMax: 30.0,
+            InitialTorch: false);
+
+        List<string> argsWithOptions = StreamSession.BuildServerArgs(config with { VideoCodecOptions = codecOptions }, "12345678");
+        Assert.Contains($"video_codec_options={codecOptions}", argsWithOptions);
+        List<string> argsWithoutOptions = StreamSession.BuildServerArgs(config, "12345678");
+        Assert.DoesNotContain(argsWithoutOptions, arg => arg.StartsWith("video_codec_options=", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BuildServerArgsAv1ConfigStripAndRecoverableErrors()
+    {
+        var exactConfig = new StreamConfig(
+            Serial: "68260DLKY001UE",
+            ScrcpyVersion: "5.0.1",
+            ServerJarPath: string.Empty,
+            VirtualDevice: "/dev/video10",
+            CameraId: "0",
+            CameraFacing: "back",
+            AspectRatio: "1:1",
+            ResolutionPreset: "1920x1920",
+            TargetFps: 30,
+            BitrateBps: 16_000_000,
+            CaptureOrientation: 0,
+            InitialZoom: 1.0,
+            ZoomMin: 0.6,
+            ZoomMax: 30.0,
+            InitialTorch: false,
+            VideoCodec: "av1");
+
+        List<string> exactArgs = StreamSession.BuildServerArgs(exactConfig, "12345678");
+        Assert.Contains("camera_size=1920x1920", exactArgs);
+        Assert.DoesNotContain(exactArgs, a => a.StartsWith("camera_ar=", StringComparison.Ordinal));
+        Assert.DoesNotContain(exactArgs, a => a.StartsWith("max_size=", StringComparison.Ordinal));
+
+        var fallbackConfig = exactConfig with
+        {
+            AspectRatio = "native",
+            ResolutionPreset = "1440p",
+        };
+        List<string> fallbackArgs = StreamSession.BuildServerArgs(fallbackConfig, "12345678");
+        Assert.Contains("camera_ar=sensor", fallbackArgs);
+        Assert.Contains("max_size=1920", fallbackArgs);
+        Assert.DoesNotContain(fallbackArgs, a => a.StartsWith("camera_size=", StringComparison.Ordinal));
+
+        Assert.Equal(4, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C, 0x00, 0x0A, 0x0B]));
+        Assert.Equal(4, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C, 0x00]));
+        Assert.Equal(0, StreamSession.GetAv1ConfigHeaderStripLength([0x0A, 0x0B, 0x0C, 0x0D]));
+        Assert.Equal(0, StreamSession.GetAv1ConfigHeaderStripLength([0x81, 0x04, 0x0C]));
+
+        Assert.True(StreamSession.IsRecoverableCameraDisconnectError("[server] WARN: Camera disconnected"));
+        Assert.True(StreamSession.IsRecoverableCameraDisconnectError("CAMERA_IN_USE"));
+        Assert.False(StreamSession.IsRecoverableCameraDisconnectError(string.Empty));
+        Assert.False(StreamSession.IsRecoverableCameraDisconnectError("adb: device not found"));
     }
 }

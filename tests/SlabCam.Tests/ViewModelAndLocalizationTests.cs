@@ -16,9 +16,17 @@ public sealed partial class ViewModelAndLocalizationTests
 {
     private sealed class FakeDiscoveryService : IAdbDiscoveryService
     {
+        public IReadOnlyList<DeviceInfo> DevicesToReturn { get; set; } = [];
+        public IReadOnlyList<CameraInfo> CamerasToReturn { get; set; } = [];
+        public int ListCamerasCalls { get; private set; }
+
         public Task<string> GetScrcpyVersionAsync(CancellationToken ct = default) => Task.FromResult("5.0.1");
-        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<DeviceInfo>>([]);
-        public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CameraInfo>>([]);
+        public Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default) => Task.FromResult(DevicesToReturn);
+        public Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default)
+        {
+            ListCamerasCalls++;
+            return Task.FromResult(CamerasToReturn);
+        }
     }
 
     private sealed class FakeVirtualCameraSetup : IVirtualCameraSetup
@@ -118,6 +126,32 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.True(vm.IsSpinning);
         Assert.False(vm.ShowCropOverlay);
         Assert.False(vm.SpinThatShitCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void PriorityHintTracksFrameRateAndBitrateSettings()
+    {
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        Assert.Equal("Priority: balanced", vm.PriorityHintText);
+        vm.TargetFps = 60;
+        Assert.Equal("Priority: frame rate", vm.PriorityHintText);
+        vm.BitrateMbps = 24;
+        Assert.Equal("Priority: manual", vm.PriorityHintText);
+        vm.TargetFps = 0;
+        Assert.Equal("Priority: quality", vm.PriorityHintText);
     }
 
     [Fact]
@@ -423,5 +457,125 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal("h265", vm.SelectedCodec?.Key);
         vm.SelectedCodec = vm.CodecOptions[2];
         Assert.Equal("av1", vm.VideoCodec);
+    }
+
+    [Fact]
+    public async Task DynamicHardwareResolutionsAndSafeRefreshDevices()
+    {
+        var backCam = new CameraInfo(
+            "0",
+            "back",
+            "4000x3000",
+            0.6,
+            30.0,
+            "#0 · Back (4000x3000)",
+            SupportedSizes:
+            [
+                new FrameDimensions(4000, 3000),
+                new FrameDimensions(3840, 2160),
+                new FrameDimensions(2688, 1512),
+                new FrameDimensions(1920, 1920),
+                new FrameDimensions(1920, 1440),
+                new FrameDimensions(1920, 1080),
+                new FrameDimensions(1080, 1080),
+                new FrameDimensions(1280, 720),
+            ],
+            HighSpeedModes:
+            [
+                new HighSpeedCameraMode(new FrameDimensions(1920, 1080), [120, 240]),
+                new HighSpeedCameraMode(new FrameDimensions(1280, 720), [120, 240]),
+            ],
+            SupportedFps: [15, 24, 30, 60]);
+
+        var frontCam = new CameraInfo(
+            "1",
+            "front",
+            "3440x2448",
+            0.9,
+            10.0,
+            "#1 · Front (3440x2448)",
+            SupportedSizes:
+            [
+                new FrameDimensions(3440, 2448),
+                new FrameDimensions(3264, 2448),
+                new FrameDimensions(1920, 1920),
+                new FrameDimensions(1920, 1440),
+                new FrameDimensions(1920, 1080),
+                new FrameDimensions(1080, 1080),
+                new FrameDimensions(1280, 720),
+            ],
+            HighSpeedModes: null,
+            SupportedFps: [15, 24, 30, 60]);
+
+        var usbPhone = new DeviceInfo("USB123", "device", "Pixel 11", false, "Pixel 11 (USB)");
+        var wifiPhone = new DeviceInfo("WIFI456:5555", "device", "Pixel 11", true, "Pixel 11 (Wi-Fi)");
+
+        var fakeDiscovery = new FakeDiscoveryService
+        {
+            DevicesToReturn = [usbPhone],
+            CamerasToReturn = [backCam, frontCam],
+        };
+
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            fakeDiscovery,
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: true);
+
+        // Simulate Avalonia ComboBox clearing SelectedItem when ItemsSource emits Reset on Clear().
+        vm.Devices.CollectionChanged += (_, _) =>
+        {
+            if (vm.Devices.Count == 0)
+                vm.SelectedDevice = null;
+        };
+
+        await vm.RefreshDevicesAsync();
+
+        Assert.Equal("USB123", vm.SelectedDevice?.Serial);
+        Assert.Equal("0", vm.SelectedCamera?.Id);
+        Assert.Equal("1920x1080", vm.ResolutionPreset);
+        Assert.Equal(["3840x2160", "2688x1512", "1920x1080", "1280x720"],
+            vm.ResolutionOptions.Select(o => o.Key).ToArray());
+        Assert.Equal([0, 15, 24, 30, 60, 120, 240], vm.FpsOptions.Select(o => o.Value).ToArray());
+
+        // Switching AspectRatio to 1:1 exposes only real 1:1 sizes.
+        vm.SetAspectRatio("1:1");
+        Assert.Equal(["1920x1920", "1080x1080"], vm.ResolutionOptions.Select(o => o.Key).ToArray());
+        Assert.Equal("1080x1080", vm.ResolutionPreset);
+
+        // Switching to native excludes 1:1 square sizes.
+        vm.SetAspectRatio("native");
+        Assert.Equal(["4000x3000", "1920x1440"], vm.ResolutionOptions.Select(o => o.Key).ToArray());
+
+        // Select 120 fps on back camera -> high-speed sizes offered, then switch to front -> clamps FPS to 60.
+        vm.TargetFps = 120;
+        Assert.Equal(["1920x1080", "1280x720"], vm.ResolutionOptions.Select(o => o.Key).ToArray());
+
+        vm.SelectedCamera = vm.Cameras[1];
+        Assert.Equal("1", vm.SelectedCamera?.Id);
+        Assert.Equal(60, vm.TargetFps);
+        Assert.Equal([0, 15, 24, 30, 60], vm.FpsOptions.Select(o => o.Value).ToArray());
+
+        // Refreshing devices while streaming on Front camera #1 preserves device, Front camera, and stream state.
+        vm.IsStreaming = true;
+        int cameraCallsBeforeRefresh = fakeDiscovery.ListCamerasCalls;
+        fakeDiscovery.DevicesToReturn = [usbPhone, wifiPhone];
+
+        await vm.RefreshDevicesAsync();
+        await Task.Delay(320);
+
+        Assert.True(vm.IsStreaming);
+        Assert.Equal(2, vm.Devices.Count);
+        Assert.Equal("USB123", vm.SelectedDevice?.Serial);
+        Assert.Equal("1", vm.SelectedCamera?.Id);
+        Assert.Equal(cameraCallsBeforeRefresh, fakeDiscovery.ListCamerasCalls);
     }
 }

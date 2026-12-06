@@ -70,10 +70,12 @@ public static class WindowsDiagnosticsCollector
                     WriteCommandSection(sw, "ADB Devices", adb, ["devices", "-l"]);
             }
 
-            // 2. Include all log files from ProgramData\SlabCam\logs and %TEMP%\SlabCam\logs.
+            // 2. Include Frame Server, app, temp, and AppLog files from all supported locations.
             HashSet<string> added = new(StringComparer.OrdinalIgnoreCase);
             AddLogsFromDir(archive, VirtualCamProtocol.LogsDir, "logs", added);
             AddLogsFromDir(archive, Path.Combine(Path.GetTempPath(), "SlabCam", "logs"), "temp-logs", added);
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            AddLogsFromDir(archive, Path.Combine(localAppData, "SlabCam", "logs"), "app-logs", added);
 
             return true;
         }
