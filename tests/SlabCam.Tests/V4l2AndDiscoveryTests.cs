@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using SlabCam.Discovery;
 using SlabCam.Models;
 using SlabCam.Sinks;
+using SlabCam.Streaming;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -79,5 +80,27 @@ public sealed class V4l2AndDiscoveryTests
         Assert.Equal(0.6, cams[0].ZoomMin, 2);
         Assert.Equal(30.0, cams[0].ZoomMax, 2);
         Assert.Equal("front", cams[1].Facing);
+    }
+
+    [Fact]
+    public void StreamSessionErrorSelectionAndTransientBusyDetection()
+    {
+        string err = StreamSession.SelectBetterServerError("", "ERROR: Server error");
+        Assert.Equal("ERROR: Server error", err);
+
+        // Stack-trace noise should never overwrite a meaningful error.
+        err = StreamSession.SelectBetterServerError(err, "    at com.genymobile.scrcpy.VideoEncoder.encode(VideoEncoder.java:100)");
+        Assert.Equal("ERROR: Server error", err);
+        err = StreamSession.SelectBetterServerError(err, "... 12 more");
+        Assert.Equal("ERROR: Server error", err);
+
+        // Specific CameraAccessException outranks generic ERROR lines and strips "Caused by:".
+        err = StreamSession.SelectBetterServerError(
+            err,
+            "Caused by: android.hardware.camera2.CameraAccessException: MAX_CAMERAS_IN_USE (5): system-wide limit for number of open cameras reached");
+        Assert.StartsWith("android.hardware.camera2.CameraAccessException:", err);
+        Assert.True(StreamSession.IsTransientCameraBusyError(err));
+        Assert.True(StreamSession.IsTransientCameraBusyError("CAMERA_IN_USE"));
+        Assert.False(StreamSession.IsTransientCameraBusyError("Unexpected scrcpy video codec header."));
     }
 }

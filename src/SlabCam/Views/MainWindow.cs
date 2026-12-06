@@ -76,7 +76,6 @@ public sealed class MainWindow : Window
         var left = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            RowSpacing = 12,
         };
 
         Control banner = BuildErrorBanner();
@@ -129,6 +128,7 @@ public sealed class MainWindow : Window
 
         var banner = new Border
         {
+            Margin = new Thickness(0, 0, 0, 12),
             Padding = new Thickness(10, 8),
             Child = row,
         };
@@ -275,47 +275,59 @@ public sealed class MainWindow : Window
     {
         var bar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,*,Auto,Auto"),
-            ColumnSpacing = 8,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(0, 12, 0, 0),
+        };
+
+        var leftControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
         };
 
         var stream = SlabButton(new Binding(nameof(MainWindowViewModel.StreamButtonText)), primary: true);
         stream.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ToggleStreamCommand)));
-        Grid.SetColumn(stream, 0);
-        bar.Children.Add(stream);
+        leftControls.Children.Add(stream);
 
         var uw = SlabButton(LocBinding(nameof(LocalizationService.Uw)));
         uw.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasUltrawide)));
         uw.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.SelectPresetZoomCommand)));
         uw.Bind(Button.CommandParameterProperty, new Binding(nameof(MainWindowViewModel.ZoomMin)));
         RegisterActive(nameof(MainWindowViewModel.IsUwHighlighted), vm => vm.IsUwHighlighted, uw);
-        Grid.SetColumn(uw, 1);
-        bar.Children.Add(uw);
+        leftControls.Children.Add(uw);
 
         var oneX = SlabButton("1x");
         oneX.Click += (_, _) => ViewModel?.SetZoom(1.0);
         RegisterActive(nameof(MainWindowViewModel.IsOneXHighlighted), vm => vm.IsOneXHighlighted, oneX);
-        Grid.SetColumn(oneX, 2);
-        bar.Children.Add(oneX);
+        leftControls.Children.Add(oneX);
 
         var tele = SlabButton(LocBinding(nameof(LocalizationService.Tele)));
         tele.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasTelephoto)));
         tele.Click += (_, _) => ViewModel?.SetZoom(5.0);
         RegisterActive(nameof(MainWindowViewModel.IsTeleHighlighted), vm => vm.IsTeleHighlighted, tele);
-        Grid.SetColumn(tele, 3);
-        bar.Children.Add(tele);
+        leftControls.Children.Add(tele);
+
+        Grid.SetColumn(leftControls, 0);
+        bar.Children.Add(leftControls);
+
+        var rightControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+        };
 
         var lockRatio = new CheckBox { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
         lockRatio.Bind(ContentControl.ContentProperty, LocBinding(nameof(LocalizationService.LockCropRatio)));
         lockRatio.Bind(ToggleButton.IsCheckedProperty, new Binding(nameof(MainWindowViewModel.CropLockAspect)) { Mode = BindingMode.TwoWay });
-        Grid.SetColumn(lockRatio, 5);
-        bar.Children.Add(lockRatio);
+        rightControls.Children.Add(lockRatio);
 
         var resetCrop = SlabButton(LocBinding(nameof(LocalizationService.ResetCrop)));
         resetCrop.Bind(IsEnabledProperty, new Binding(nameof(MainWindowViewModel.CropActive)));
         resetCrop.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ResetCropCommand)));
-        Grid.SetColumn(resetCrop, 6);
-        bar.Children.Add(resetCrop);
+        rightControls.Children.Add(resetCrop);
+
+        Grid.SetColumn(rightControls, 2);
+        bar.Children.Add(rightControls);
 
         return bar;
     }

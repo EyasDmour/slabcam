@@ -36,7 +36,7 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(scrcpyBin))
             return "5.0.1";
 
-        string output = await RunCommandCaptureAsync(scrcpyBin, ["--version"], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+        string output = await RunCommandCaptureAsync(scrcpyBin, ["--version"], TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
         Match m = VersionRegex().Match(output);
         return m.Success ? m.Groups[1].Value : "5.0.1";
     }
@@ -47,7 +47,7 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(adbBin))
             throw new FileNotFoundException("Missing required tool: adb");
 
-        string output = await RunCommandCaptureAsync(adbBin, ["devices", "-l"], TimeSpan.FromSeconds(4), ct).ConfigureAwait(false);
+        string output = await RunCommandCaptureAsync(adbBin, ["devices", "-l"], TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
         return ParseDevicesOutput(output);
     }
 
@@ -63,7 +63,7 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         string output = await RunCommandCaptureAsync(
             scrcpyBin,
             [$"--serial={serial}", "--list-cameras"],
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(10),
             ct).ConfigureAwait(false);
 
         return ParseCamerasOutput(output);
