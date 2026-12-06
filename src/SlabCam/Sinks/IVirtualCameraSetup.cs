@@ -21,8 +21,20 @@ public sealed class PlatformVirtualCameraSetup : IVirtualCameraSetup
 
         if (OperatingSystem.IsWindows())
         {
-            return (false, string.Empty,
-                "OBS Virtual Camera not found. Install OBS Studio (26+) once to register it (OBS does not need to stay open).");
+            if (!WindowsVirtualCamInstaller.IsWindows11OrGreater())
+                return (false, string.Empty, WindowsVirtualCamInstaller.UnsupportedOsMessage);
+
+            (bool regOk, string? regErr) = await WindowsVirtualCamInstaller
+                .RunElevatedSelfAsync("--register-vcam", ct)
+                .ConfigureAwait(false);
+            if (!regOk)
+                return (false, string.Empty, regErr ?? "Could not register SlabCam Virtual Camera.");
+
+            string registered = FindVirtualDevice();
+            if (string.IsNullOrEmpty(registered))
+                return (false, string.Empty, "SlabCam Virtual Camera registration completed, but the COM server was not detected.");
+
+            return (true, registered, null);
         }
 
         if (!OperatingSystem.IsLinux())

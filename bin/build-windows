@@ -57,15 +57,23 @@ unzip -q -j "$cache_dir/ffmpeg-win64.zip" "*/bin/ffmpeg.exe" -d "$tools_dir"
 cp "$root/LICENSE" "$stage_dir/LICENSE"
 cp "$root/THIRD-PARTY-NOTICES.md" "$stage_dir/THIRD-PARTY-NOTICES.md"
 
-cat <<'EOF' >"$stage_dir/README-Windows.txt"
-SlabCam for Windows
-===================
+echo "==> Note: SlabCam.VirtualCam.dll (Windows 11 Media Foundation NativeAOT COM DLL)"
+echo "    requires Windows MSVC/ILCompiler (run bin/build-windows.ps1 on Windows or via GitHub Actions)."
+if [[ -f "$root/dist/slabcam-vcam-win64/SlabCam.VirtualCam.dll" ]]; then
+  cp "$root/dist/slabcam-vcam-win64/SlabCam.VirtualCam.dll" "$stage_dir/SlabCam.VirtualCam.dll"
+fi
 
-1. One-time Virtual Camera Setup:
-   Install OBS Studio 26 or newer (https://obsproject.com/) once so Windows
-   registers the "OBS Virtual Camera" DirectShow device.
-   (OBS Studio does NOT need to be open while using SlabCam — just make sure
-   OBS's own Virtual Camera is not active at the same time.)
+cat <<'EOF' >"$stage_dir/README-Windows.txt"
+SlabCam for Windows 11
+======================
+
+No OBS Studio or .NET runtime required! SlabCam includes a native Windows 11
+Media Foundation virtual camera ("SlabCam") visible to Windows Camera, Teams,
+Discord, Chrome, Edge, Firefox, Zoom, OBS, and DirectShow apps.
+
+1. One-time Virtual Camera Registration (Windows 11 Build 22000+):
+   Launch `slabcam.exe` and click Start (prompts once via UAC to register
+   `SlabCam.VirtualCam.dll`), or install using `SlabCam-Setup-win64.exe`.
 
 2. Phone Setup (Android 12+):
    - Enable Developer Options -> USB debugging (or Wireless debugging).
@@ -74,25 +82,11 @@ SlabCam for Windows
 
 3. Run SlabCam:
    Double-click `slabcam.exe` and click Start.
-   Select "OBS Virtual Camera" in Discord, Zoom, Google Meet, or Browser.
+   Select "SlabCam" in Windows Camera, Discord, Zoom, Teams, or your browser.
 
-Shortcuts:
-  Space   Start / stop stream
-  P       Toggle portrait / landscape
-  M       Toggle mirror
-  U       Toggle 180 flip
-  T       Toggle torch
-  + / -   Zoom in / out
-  R       Reset visual crop
-  S       Spin the camera view in 3D
-  O       Obamify (freeze frame & morph into Obama)
-  F5      Refresh ADB devices
-  ?       Show shortcuts
-  Q       Quit
-
-Credits:
-  Obamify effect adapted from Spu7Nix/obamify (MIT License, Copyright (c) 2025 Spu7Nix)
-  https://github.com/Spu7Nix/obamify — see THIRD-PARTY-NOTICES.md for details.
+Note on Windows 10:
+   Windows 10 support can be added later via a DirectShow filter (tshino/softcam
+   or UnityCapture) or by restoring OBS as a Windows 10 fallback.
 EOF
 
 echo "==> Packaging $zip_path..."

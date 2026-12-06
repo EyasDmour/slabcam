@@ -1,17 +1,20 @@
 # SlabCam
 
-Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows (`OBS Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 10 / C# 14** and **Avalonia 12**.
+Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows 11 (`Media Foundation Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 10 / C# 14** and **Avalonia 12**.
 
 ## Download & Install
 
-Prebuilt releases on [**GitHub Releases**](https://github.com/EyasDmour/slabcam/releases/latest) are completely self-contained — **no .NET runtime required**, and `adb`, `scrcpy`, and `ffmpeg` are already bundled.
+Prebuilt releases on [**GitHub Releases**](https://github.com/EyasDmour/slabcam/releases) are completely self-contained — **no OBS Studio or .NET runtime required**, and `adb`, `scrcpy`, and `ffmpeg` are already bundled.
 
-### Windows (x64)
+### Windows 11 (x64, Build 22000+)
 
-1. Install [**OBS Studio 26+**](https://obsproject.com/) once so Windows registers the **OBS Virtual Camera** DirectShow device (OBS does not need to be open while using SlabCam).
-2. Download from [**Releases**](https://github.com/EyasDmour/slabcam/releases/latest):
-   - **Installer (recommended):** Run **`SlabCam-Setup-win64.exe`** (installs per-user without requiring Administrator rights, adds a Start Menu shortcut and uninstaller).
-   - **Portable:** Extract **`slabcam-win64.zip`** anywhere and launch **`slabcam.exe`**.
+Download from [**Releases**](https://github.com/EyasDmour/slabcam/releases):
+- **Installer (recommended):** Run **`SlabCam-Setup-win64.exe`** — automatically installs and registers SlabCam's native Windows 11 Media Foundation virtual camera (`"SlabCam"`), adds a Start Menu shortcut, and provides a clean uninstaller.
+- **Portable:** Extract **`slabcam-win64.zip`** anywhere and launch **`slabcam.exe`** — on first **Start**, SlabCam prompts once (UAC) to register `"SlabCam"` with the Windows Camera Frame Server.
+
+Select **`SlabCam`** in Windows Camera, Discord, Zoom, Microsoft Teams, OBS, or any browser.
+
+> **Note on Windows 10:** Windows 11's native `MFCreateVirtualCamera` API does not exist on Windows 10. Windows 10 support can be added later either via a standalone userspace DirectShow filter (such as `tshino/softcam` or `UnityCapture`) or by bringing back OBS as a Windows 10 fallback.
 
 ### Linux (x86_64)
 
@@ -37,7 +40,7 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 | `Streaming/` | scrcpy-server ADB socket protocol and `ffmpeg` YUV420p decoding (`StreamSession`) |
 | `Processing/` | Zero-allocation crop/mirror/flip and YUV→BGRA preview conversion (`FrameProcessor`) |
 | `Effects/` | `IVideoEffect` / `EffectPipeline` plus the **`SpinThatShitEffect`** (2D ray-plane planar homography with Lambertian LUT shading) and **`ObamifyEffect`** (genetic pixel-swapper + fluid particle morph adapted from [Spu7Nix/obamify](https://github.com/Spu7Nix/obamify), MIT License) |
-| `Sinks/` | `V4l2VideoSink` (Linux `ioctl`) and `ObsVirtualCamSink` (Windows shared memory) |
+| `Sinks/` | `V4l2VideoSink` (Linux `ioctl`) and `WindowsMfVirtualCamSink` (Windows 11 `MFCreateVirtualCamera` + shared memory) |
 | `Discovery/`, `Platform/` | ADB device/camera parsing and bundled-tool lookup |
 | `ViewModels/`, `Views/`, `Controls/`, `Services/` | Avalonia 12 + `CommunityToolkit.Mvvm` GUI: compiled bindings, optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, live Omarchy theme & Hyprland rounding sync, JSON i18n (`en`, `da`) |
 | `Cli/` | `--spin-demo`, `--obamify-demo`, and `--live-smoke-test` entry points |
@@ -49,7 +52,7 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 - **.NET 10 SDK**
 - Runtime tools on `PATH` when running `dotnet run` directly (or bundled automatically in `tools/` by `./bin/build-linux` and `./bin/build-windows`): `adb`, `scrcpy`, `ffmpeg`
 - **Linux:** `v4l2loopback` kernel module
-- **Windows:** OBS Studio 26+ installed once (registers `OBS Virtual Camera`; OBS does not need to be open)
+- **Windows:** Windows 11 (Build 22000+) — `src/SlabCam.VirtualCam/` builds the pure-C# NativeAOT Media Foundation COM source DLL (`SlabCam.VirtualCam.dll`)
 
 **Linux / macOS:**
 

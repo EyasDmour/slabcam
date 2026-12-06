@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SlabCam.VirtualCam</AssemblyName>
+    <RootNamespace>SlabCam.VirtualCam</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\SlabCam\Sinks\VirtualCamProtocol.cs" Link="Shared\VirtualCamProtocol.cs" />
+    <Compile Include="..\SlabCam\Sinks\VirtualCamFrameBlitter.cs" Link="Shared\VirtualCamFrameBlitter.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DirectNAot.Extensions" Version="1.7.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="DirectN" />
+    <Using Include="DirectN.Extensions" />
+    <Using Include="DirectN.Extensions.Com" />
+    <Using Include="DirectN.Extensions.Utilities" />
+    <Using Include="SlabCam.Sinks" />
+    <Using Include="System.Runtime.InteropServices" />
+    <Using Include="System.Runtime.InteropServices.Marshalling" />
+    <Using Alias="MF_EVENT_TYPE" Include="DirectN.__MIDL___MIDL_itf_mfobjects_0000_0013_0001" />
+  </ItemGroup>
+</Project>

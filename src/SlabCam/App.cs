@@ -190,6 +190,8 @@ public sealed class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>
             {
+                if (OperatingSystem.IsWindows())
+                    WindowsMfVirtualCamSink.ShutdownVirtualCamera();
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
             };

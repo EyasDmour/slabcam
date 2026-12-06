@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and release (e.g. v0.1.0)'
+        description: 'Existing tag to build and release (e.g. v0.1.0-MF_Test)'
         required: true
         type: string
 
@@ -32,7 +32,8 @@ jobs:
       - name: Build Linux x64 release tarball
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
-          export SLABCAM_VERSION="${tag#v}"
+          numeric="$(printf '%s' "$tag" | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          export SLABCAM_VERSION="$numeric"
           ./bin/build-linux
 
       - uses: actions/upload-artifact@v4
@@ -55,12 +56,40 @@ jobs:
       - name: Run unit tests
         run: dotnet test tests/SlabCam.Tests/SlabCam.Tests.csproj -c Release --verbosity normal
 
-      - name: Build Windows x64 portable zip & Inno Setup installer
+      - name: Build Windows x64 portable zip, verify COM exports & build Inno Setup installer
         shell: pwsh
         run: |
           $tag = "${{ inputs.tag || github.ref_name }}"
-          $env:SLABCAM_VERSION = $tag.TrimStart('v')
+          $displayVersion = $tag.TrimStart('v')
+          $numericVersion = if ($displayVersion -match '^(\d+\.\d+\.\d+)') { $Matches[1] } else { '0.1.0' }
+          $env:SLABCAM_VERSION = $displayVersion
+
           .\bin\build-windows.ps1
+
+          # Verify all 4 COM entry points are exported by the NativeAOT DLL.
+          $vcamDll = "dist\slabcam-win64\SlabCam.VirtualCam.dll"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = $null
+          if (Test-Path -LiteralPath $vswhere) {
+            $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if ($vsPath) {
+              $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Filter dumpbin.exe -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match 'Hostx64\\x64\\dumpbin\.exe$' } |
+                Select-Object -First 1 -ExpandProperty FullName
+            }
+          }
+          if ($dumpbin) {
+            Write-Host "==> Verifying COM exports in $vcamDll via $dumpbin..."
+            $exports = & $dumpbin /exports $vcamDll | Out-String
+            foreach ($sym in @('DllCanUnloadNow', 'DllGetClassObject', 'DllRegisterServer', 'DllUnregisterServer')) {
+              if ($exports -notmatch "\b$sym\b") {
+                throw "Missing required COM export '$sym' in $vcamDll!"
+              }
+            }
+            Write-Host "    All 4 COM exports verified."
+          } else {
+            Write-Warning "dumpbin.exe not found; skipping PE export table check."
+          }
 
           $isccCandidates = @(
             (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
@@ -75,7 +104,7 @@ jobs:
 
           $iscc = $isccCandidates[0]
           Write-Host "==> Building Windows installer with $iscc..."
-          & $iscc "/DMyAppVersion=$($env:SLABCAM_VERSION)" "packaging\windows\slabcam.iss"
+          & $iscc "/DMyAppVersion=$numericVersion" "/DMyAppDisplayVersion=$displayVersion" "packaging\windows\slabcam.iss"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE."
           }
@@ -92,6 +121,17 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-linux, build-windows]
     steps:
+      - name: Determine release metadata
+        id: meta
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$tag" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           path: release-staging
@@ -106,8 +146,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          name: SlabCam ${{ inputs.tag || github.ref_name }}
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: SlabCam ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
             release-staging/SlabCam-Setup-win64.exe
@@ -115,14 +156,14 @@ jobs:
             release-staging/slabcam-linux-x64.tar.gz
             release-staging/SHA256SUMS.txt
           body: |
-            ### Downloads (No .NET runtime required — `adb`, `scrcpy`, and `ffmpeg` included)
+            ### Downloads (No OBS Studio or .NET runtime required — `adb`, `scrcpy`, and `ffmpeg` included)
 
             | Platform | Download | Notes |
             | --- | --- | --- |
-            | **Windows (x64 Installer)** | **`SlabCam-Setup-win64.exe`** | Recommended. Installs per-user (no Admin prompt needed) with Start Menu shortcut & uninstaller. |
-            | **Windows (x64 Portable)** | **`slabcam-win64.zip`** | Unzip anywhere and run `slabcam.exe`. |
+            | **Windows 11 (x64 Installer)** | **`SlabCam-Setup-win64.exe`** | Recommended. Automatically registers SlabCam's native Windows 11 Media Foundation virtual camera (`"SlabCam"`), adds Start Menu shortcut & uninstaller. |
+            | **Windows 11 (x64 Portable)** | **`slabcam-win64.zip`** | Unzip anywhere and launch `slabcam.exe` — prompts once (UAC) on first Start to register `"SlabCam"` virtual camera. |
             | **Linux (x86_64)** | **`slabcam-linux-x64.tar.gz`** | Extract and run `./slabcam` directly, or run `./install.sh` to add to your desktop app launcher & `~/.local/bin`. |
 
-            > **One-time virtual camera prerequisite:**
-            > - **Windows:** Install [OBS Studio 26+](https://obsproject.com/) once so Windows registers the **OBS Virtual Camera** DirectShow device (OBS does not need to be running).
+            > **Platform notes:**
+            > - **Windows 11 (Build 22000+):** Uses Windows 11's native userspace `MFCreateVirtualCamera` API — **no OBS Studio required**, and `"SlabCam"` is visible to Windows Camera, Teams, Discord, Chrome/Edge/Firefox, Zoom, OBS, and DirectShow apps. *(Windows 10 support can be added later via a standalone DirectShow filter such as `tshino/softcam`/`UnityCapture` or by restoring OBS as a Windows 10 fallback.)*
             > - **Linux:** Install the `v4l2loopback` kernel module for your distro (`v4l2loopback-dkms` on Arch/Omarchy/Ubuntu/Debian, `v4l2loopback` on Fedora).
