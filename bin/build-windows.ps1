@@ -136,8 +136,10 @@ Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination (
 
 $regCmd = "@echo off`r`npowershell -NoProfile -Command ""Start-Process -FilePath '%~dp0slabcam.exe' -ArgumentList '--register-vcam' -Verb RunAs -Wait""`r`n"
 $unregCmd = "@echo off`r`npowershell -NoProfile -Command ""Start-Process -FilePath '%~dp0slabcam.exe' -ArgumentList '--unregister-vcam' -Verb RunAs -Wait""`r`n"
+$collectCmd = "@echo off`r`n""%~dp0slabcam.exe"" --collect-logs`r`necho.`r`npause`r`n"
 [System.IO.File]::WriteAllText((Join-Path $stageDir 'Register-SlabCam-VirtualCam.cmd'), $regCmd, [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText((Join-Path $stageDir 'Unregister-SlabCam-VirtualCam.cmd'), $unregCmd, [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $stageDir 'Collect-SlabCam-Logs.cmd'), $collectCmd, [System.Text.UTF8Encoding]::new($false))
 
 $readmeText = @'
 SlabCam for Windows 11

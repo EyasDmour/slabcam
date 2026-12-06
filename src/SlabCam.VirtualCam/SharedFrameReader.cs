@@ -2,10 +2,39 @@ using System.IO.MemoryMappedFiles;
 
 namespace SlabCam.VirtualCam;
 
+internal enum FrameReadStatus
+{
+    Ok = 0,
+    FileMissing,
+    OpenFailed,
+    FileTooSmall,
+    MapFailed,
+    BadMagic,
+    BadVersion,
+    StateNotReady,
+    HeartbeatStale,
+    SeqZero,
+    InvalidDimensions,
+    FrameTooLarge,
+}
+
+internal readonly record struct FrameReadResult(
+    FrameReadStatus Status,
+    int SrcWidth = 0,
+    int SrcHeight = 0,
+    long FrameSeq = 0,
+    uint HeaderState = 0,
+    double HeartbeatAgeMs = 0,
+    int CopyRetries = 0,
+    string? Detail = null)
+{
+    public bool IsOk => Status == FrameReadStatus.Ok;
+}
+
 /// <summary>
 /// Read-only consumer of SlabCam's file-backed shared ring buffer
-/// (<c>C:\ProgramData\SlabCam\frame.shm</c>). Safely handles missing files,
-/// producer restarts, and resolution changes without ever holding a write lock.
+/// (<c>C:\ProgramData\SlabCam\frame.shm</c>). Reports exact diagnostic reasons
+/// whenever a frame cannot be read so standby transitions are 100% transparent.
 /// </summary>
 internal sealed unsafe class SharedFrameReader : IDisposable
 {
@@ -15,37 +44,44 @@ internal sealed unsafe class SharedFrameReader : IDisposable
     private MemoryMappedViewAccessor? _accessor;
     private byte* _basePtr;
     private long _lastOpenAttemptUtcTicks;
+    private FrameReadStatus _lastOpenStatus = FrameReadStatus.FileMissing;
+    private string? _lastOpenDetail;
 
     public SharedFrameReader(string? path = null)
     {
         _path = string.IsNullOrWhiteSpace(path) ? VirtualCamProtocol.SharedFramePath : path;
     }
 
-    public bool TryBlitLatestFrame(byte* dst, int dstPitch, int dstWidth, int dstHeight, bool isNv12)
+    public FrameReadResult TryBlitLatestFrame(byte* dst, int dstPitch, int dstWidth, int dstHeight, bool isNv12)
     {
         if (!EnsureMapped())
-            return false;
+            return new FrameReadResult(_lastOpenStatus, Detail: _lastOpenDetail);
 
         VirtualCamSharedHeader* header = (VirtualCamSharedHeader*)_basePtr;
 
-        // Retry once if the producer advances the frame sequence mid-copy.
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (Volatile.Read(ref header->Magic) != VirtualCamProtocol.Magic ||
-                Volatile.Read(ref header->Version) != VirtualCamProtocol.ProtocolVersion ||
-                Volatile.Read(ref header->State) != VirtualCamProtocol.StateReady)
-            {
-                return false;
-            }
+            uint magic = Volatile.Read(ref header->Magic);
+            if (magic != VirtualCamProtocol.Magic)
+                return new FrameReadResult(FrameReadStatus.BadMagic, Detail: $"magic=0x{magic:X8}");
+
+            uint version = Volatile.Read(ref header->Version);
+            if (version != VirtualCamProtocol.ProtocolVersion)
+                return new FrameReadResult(FrameReadStatus.BadVersion, Detail: $"version={version}");
+
+            uint state = Volatile.Read(ref header->State);
+            if (state != VirtualCamProtocol.StateReady)
+                return new FrameReadResult(FrameReadStatus.StateNotReady, HeaderState: state);
 
             long heartbeat = Volatile.Read(ref header->HeartbeatUtcTicks);
             long ageTicks = DateTime.UtcNow.Ticks - heartbeat;
+            double ageMs = ageTicks / (double)TimeSpan.TicksPerMillisecond;
             if (ageTicks > VirtualCamProtocol.StaleHeartbeatTicks || ageTicks < -TimeSpan.TicksPerMinute)
-                return false;
+                return new FrameReadResult(FrameReadStatus.HeartbeatStale, HeaderState: state, HeartbeatAgeMs: ageMs);
 
             long seqBefore = Volatile.Read(ref header->FrameSeq);
             if (seqBefore <= 0)
-                return false;
+                return new FrameReadResult(FrameReadStatus.SeqZero, HeaderState: state, HeartbeatAgeMs: ageMs);
 
             int srcW = (int)Volatile.Read(ref header->Width);
             int srcH = (int)Volatile.Read(ref header->Height);
@@ -54,12 +90,27 @@ internal sealed unsafe class SharedFrameReader : IDisposable
                 srcW > VirtualCamProtocol.MaxFrameWidth ||
                 srcH > VirtualCamProtocol.MaxFrameHeight)
             {
-                return false;
+                return new FrameReadResult(
+                    FrameReadStatus.InvalidDimensions,
+                    SrcWidth: srcW,
+                    SrcHeight: srcH,
+                    FrameSeq: seqBefore,
+                    HeaderState: state,
+                    HeartbeatAgeMs: ageMs);
             }
 
             int nv12Size = VirtualCamProtocol.Nv12ByteSize(srcW, srcH);
             if (nv12Size <= 0 || nv12Size > VirtualCamProtocol.SlotStrideBytes)
-                return false;
+            {
+                return new FrameReadResult(
+                    FrameReadStatus.FrameTooLarge,
+                    SrcWidth: srcW,
+                    SrcHeight: srcH,
+                    FrameSeq: seqBefore,
+                    HeaderState: state,
+                    HeartbeatAgeMs: ageMs,
+                    Detail: $"nv12Bytes={nv12Size}");
+            }
 
             int slot = (int)(seqBefore % VirtualCamProtocol.SlotCount);
             byte* srcPtr = _basePtr + VirtualCamProtocol.GetSlotOffset(slot);
@@ -72,10 +123,21 @@ internal sealed unsafe class SharedFrameReader : IDisposable
             Thread.MemoryBarrier();
             long seqAfter = Volatile.Read(ref header->FrameSeq);
             if (seqAfter == seqBefore || seqAfter - seqBefore < VirtualCamProtocol.SlotCount)
-                return true;
+            {
+                return new FrameReadResult(
+                    FrameReadStatus.Ok,
+                    SrcWidth: srcW,
+                    SrcHeight: srcH,
+                    FrameSeq: seqBefore,
+                    HeaderState: state,
+                    HeartbeatAgeMs: ageMs,
+                    CopyRetries: attempt);
+            }
+
+            DiagLog.Warn("SharedFrameReader", $"Slot overwritten mid-copy attempt={attempt + 1} seqBefore={seqBefore} seqAfter={seqAfter}");
         }
 
-        return true;
+        return new FrameReadResult(FrameReadStatus.Ok, CopyRetries: 2, Detail: "returned after 2 copy attempts");
     }
 
     private bool EnsureMapped()
@@ -92,7 +154,10 @@ internal sealed unsafe class SharedFrameReader : IDisposable
         try
         {
             if (!File.Exists(_path))
+            {
+                SetOpenFailure(FrameReadStatus.FileMissing, $"path={_path}");
                 return false;
+            }
 
             var stream = new FileStream(
                 _path,
@@ -102,7 +167,9 @@ internal sealed unsafe class SharedFrameReader : IDisposable
 
             if (stream.Length < VirtualCamProtocol.TotalMappingBytes)
             {
+                long len = stream.Length;
                 stream.Dispose();
+                SetOpenFailure(FrameReadStatus.FileTooSmall, $"len={len} expected>={VirtualCamProtocol.TotalMappingBytes}");
                 return false;
             }
 
@@ -121,6 +188,7 @@ internal sealed unsafe class SharedFrameReader : IDisposable
             {
                 accessor.Dispose();
                 mmf.Dispose();
+                SetOpenFailure(FrameReadStatus.MapFailed, "AcquirePointer returned null");
                 return false;
             }
 
@@ -128,12 +196,26 @@ internal sealed unsafe class SharedFrameReader : IDisposable
             _mmf = mmf;
             _accessor = accessor;
             _basePtr = ptr;
+            _lastOpenStatus = FrameReadStatus.Ok;
+            _lastOpenDetail = null;
+            DiagLog.Info("SharedFrameReader", $"Mapped shared frame buffer: {_path} ({VirtualCamProtocol.TotalMappingBytes} bytes)");
             return true;
         }
-        catch
+        catch (Exception ex)
         {
             CloseMapping();
+            SetOpenFailure(FrameReadStatus.OpenFailed, $"{ex.GetType().Name}: {ex.Message}");
             return false;
+        }
+    }
+
+    private void SetOpenFailure(FrameReadStatus status, string detail)
+    {
+        if (_lastOpenStatus != status || _lastOpenDetail != detail)
+        {
+            DiagLog.Warn("SharedFrameReader", $"EnsureMapped failed status={status} {detail}");
+            _lastOpenStatus = status;
+            _lastOpenDetail = detail;
         }
     }
 
@@ -153,5 +235,9 @@ internal sealed unsafe class SharedFrameReader : IDisposable
         _stream = null;
     }
 
-    public void Dispose() => CloseMapping();
+    public void Dispose()
+    {
+        DiagLog.Info("SharedFrameReader", "Dispose()");
+        CloseMapping();
+    }
 }

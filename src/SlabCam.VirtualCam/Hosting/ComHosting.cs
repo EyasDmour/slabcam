@@ -5,8 +5,6 @@ namespace SlabCam.VirtualCam.Hosting;
 /// <summary>
 /// NativeAOT COM server entry points for <c>SlabCam.VirtualCam.dll</c>.
 /// Adapted from Simon Mourier's VCamNetSample (MIT License).
-/// Uses direct Win32 advapi32/kernel32 P/Invokes so the project compiles cleanly on any OS
-/// while linking to a zero-dependency NativeAOT COM DLL on Windows.
 /// </summary>
 public static partial class ComHosting
 {
@@ -15,47 +13,81 @@ public static partial class ComHosting
     private const uint RegSz = 1;
     private const uint GetModuleHandleExFlagFromAddress = 0x00000004;
     private const uint GetModuleHandleExFlagUnchangedRefCount = 0x00000002;
+    private static int s_canUnloadLogCount;
+
+    static ComHosting()
+    {
+        DiagLog.Initialize("vcam");
+        try
+        {
+            DiagLog.Info("ComHosting", $"Module loaded: {GetCurrentModulePath()} CLSID={VirtualCamProtocol.ClsidGuid:B}");
+        }
+        catch (Exception ex)
+        {
+            DiagLog.Error("ComHosting", "Module path lookup failed in static ctor", ex);
+        }
+    }
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllRegisterServer))]
-    public static uint DllRegisterServer() => WrapErrors(RegisterServer);
+    public static uint DllRegisterServer() => WrapErrors(nameof(DllRegisterServer), RegisterServer);
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllUnregisterServer))]
-    public static uint DllUnregisterServer() => WrapErrors(UnregisterServer);
+    public static uint DllUnregisterServer() => WrapErrors(nameof(DllUnregisterServer), UnregisterServer);
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllCanUnloadNow))]
-    public static uint DllCanUnloadNow() => (uint)Constants.S_FALSE;
+    public static uint DllCanUnloadNow()
+    {
+        int count = Interlocked.Increment(ref s_canUnloadLogCount);
+        if (count <= 5)
+            DiagLog.Info("ComHosting", $"DllCanUnloadNow call #{count} -> S_FALSE");
+        return (uint)Constants.S_FALSE;
+    }
 
     [UnmanagedCallersOnly(EntryPoint = nameof(DllGetClassObject))]
-    public static unsafe uint DllGetClassObject(nint rclsid, nint riid, nint ppv) => WrapErrors(() =>
+    public static unsafe uint DllGetClassObject(nint rclsid, nint riid, nint ppv) => WrapErrors(nameof(DllGetClassObject), () =>
     {
         if (rclsid == 0 || riid == 0 || ppv == 0)
+        {
+            DiagLog.Warn("ComHosting", $"DllGetClassObject null pointer rclsid=0x{rclsid:X} riid=0x{riid:X} ppv=0x{ppv:X}");
             return Constants.E_POINTER;
+        }
 
         *(nint*)ppv = 0;
         Guid clsid = *(Guid*)rclsid;
         Guid iid = *(Guid*)riid;
+        DiagLog.Info("ComHosting", $"DllGetClassObject clsid={clsid:B} iid={iid:B}");
 
         if (clsid != VirtualCamProtocol.ClsidGuid || iid != typeof(IClassFactory).GUID)
+        {
+            DiagLog.Warn("ComHosting", $"DllGetClassObject mismatch expectedClsid={VirtualCamProtocol.ClsidGuid:B} expectedIid={typeof(IClassFactory).GUID:B}");
             return Constants.CLASS_E_CLASSNOTAVAILABLE;
+        }
 
         var factory = new ClassFactory();
         nint unk = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(factory, iid);
         *(nint*)ppv = unk;
-        return unk == 0 ? Constants.E_NOINTERFACE : Constants.S_OK;
+        HRESULT hr = unk == 0 ? Constants.E_NOINTERFACE : Constants.S_OK;
+        DiagLog.Info("ComHosting", $"DllGetClassObject -> hr=0x{hr.Value:X8} unk=0x{unk:X}");
+        return hr;
     });
 
-    private static uint WrapErrors(Func<HRESULT> action)
+    private static uint WrapErrors(string op, Func<HRESULT> action)
     {
         try
         {
-            return (uint)action();
+            HRESULT hr = action();
+            if (hr.IsError)
+                DiagLog.Warn("ComHosting", $"{op} returned error hr=0x{hr.Value:X8}");
+            return (uint)hr;
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
+            DiagLog.Error("ComHosting", $"{op} UnauthorizedAccessException -> E_ACCESSDENIED", ex);
             return (uint)Constants.E_ACCESSDENIED;
         }
         catch (Exception ex)
         {
+            DiagLog.Error("ComHosting", $"{op} threw exception -> hr=0x{ex.HResult:X8}", ex);
             return (uint)ex.HResult;
         }
     }
@@ -64,36 +96,52 @@ public static partial class ComHosting
     {
         string dllPath = GetCurrentModulePath();
         string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}\InprocServer32";
+        DiagLog.Info("ComHosting", $"RegisterServer dllPath={dllPath} key=HKLM\\{subKey}");
 
         int rc = RegCreateKeyExW(HkeyLocalMachine, subKey, 0, null, 0, KeyWrite, 0, out nint key, out _);
         if (rc != 0)
+        {
+            DiagLog.Error("ComHosting", $"RegCreateKeyExW failed rc={rc}");
             return HRESULT.FromWin32((WIN32_ERROR)rc);
+        }
 
         try
         {
             rc = SetRegSz(key, null, dllPath);
             if (rc != 0)
+            {
+                DiagLog.Error("ComHosting", $"RegSetValueExW (default) failed rc={rc}");
                 return HRESULT.FromWin32((WIN32_ERROR)rc);
+            }
 
             rc = SetRegSz(key, "ThreadingModel", "Both");
             if (rc != 0)
+            {
+                DiagLog.Error("ComHosting", $"RegSetValueExW (ThreadingModel) failed rc={rc}");
                 return HRESULT.FromWin32((WIN32_ERROR)rc);
+            }
         }
         finally
         {
             _ = RegCloseKey(key);
         }
 
+        DiagLog.Info("ComHosting", "RegisterServer succeeded.");
         return Constants.S_OK;
     }
 
     private static HRESULT UnregisterServer()
     {
         string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}";
+        DiagLog.Info("ComHosting", $"UnregisterServer key=HKLM\\{subKey}");
         int rc = RegDeleteTreeW(HkeyLocalMachine, subKey);
-        if (rc != 0 && rc != 2) // ERROR_FILE_NOT_FOUND is OK during unregister
+        if (rc != 0 && rc != 2)
+        {
+            DiagLog.Error("ComHosting", $"RegDeleteTreeW failed rc={rc}");
             return HRESULT.FromWin32((WIN32_ERROR)rc);
+        }
 
+        DiagLog.Info("ComHosting", $"UnregisterServer completed rc={rc}.");
         return Constants.S_OK;
     }
 

@@ -394,6 +394,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsStarting = true;
+        DiagLog.Info("ViewModel", $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} portrait={Portrait}");
         (bool ok, string devPath, string? err) = await _virtualSetup.EnsureVirtualDeviceAsync();
         if (!IsStarting)
             return;
@@ -402,6 +403,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsStarting = false;
             ErrorText = err ?? "Failed to prepare virtual camera device.";
+            DiagLog.Error("ViewModel", $"EnsureVirtualDeviceAsync failed: {ErrorText}");
             return;
         }
 
@@ -432,6 +434,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public async Task StopStreamAsync()
     {
+        DiagLog.Info("ViewModel", $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}");
         CancelRestartDebounce();
         if (_session.IsRunning)
             await _session.StopAsync();
@@ -728,10 +731,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void PushLiveTransform() =>
         _session.UpdateLiveTransform(new FrameTransform(_crop, Mirror, Flip180));
 
-    private void ScheduleRestartIfStreaming()
+    private void ScheduleRestartIfStreaming([System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
         if (!IsStreamingOrStarting)
             return;
+
+        DiagLog.Info("ViewModel", $"ScheduleRestartIfStreaming triggered by {caller}");
 
         CancelRestartDebounce();
         var cts = new CancellationTokenSource();

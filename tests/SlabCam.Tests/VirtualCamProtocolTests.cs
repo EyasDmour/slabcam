@@ -22,6 +22,29 @@ public sealed class VirtualCamProtocolTests
         Assert.Equal(37, WindowsMfVirtualCamSink.VtblStop);
         Assert.Equal(38, WindowsMfVirtualCamSink.VtblRemove);
 #pragma warning restore CA1416
+        Assert.EndsWith("logs", VirtualCamProtocol.LogsDir, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DiagLogWritesFormattedLinesToOverrideDirectory()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "slabcam-diag-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            DiagLog.Initialize("test", tempDir);
+            DiagLog.Info("UnitTest", "hello-mf-diagnostics");
+            Assert.True(File.Exists(DiagLog.LogFilePath));
+
+            using var fs = new FileStream(DiagLog.LogFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            string content = sr.ReadToEnd();
+            Assert.Contains("[UnitTest] hello-mf-diagnostics", content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     [Fact]

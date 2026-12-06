@@ -190,10 +190,12 @@ public sealed class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>
             {
+                DiagLog.Info("App", "desktop.Exit shutting down virtual camera & host...");
                 if (OperatingSystem.IsWindows())
                     WindowsMfVirtualCamSink.ShutdownVirtualCamera();
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
+                DiagLog.Info("App", "desktop.Exit complete.");
             };
 
             string? lookShot = Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");

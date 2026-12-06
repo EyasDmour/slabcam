@@ -9,6 +9,14 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        DiagLog.Initialize("app");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            DiagLog.Error("AppDomain", $"UnhandledException isTerminating={e.IsTerminating}", e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+            DiagLog.Error("TaskScheduler", "UnobservedTaskException", e.Exception);
+
+        DiagLog.Info("Program", $"Main args=[{string.Join(", ", args)}]");
+
         if (args.Length > 0)
         {
             string outDir = Path.Combine(Environment.CurrentDirectory, "dist");
@@ -36,6 +44,15 @@ internal static class Program
                     if (WindowsVirtualCamInstaller.UnregisterAndRemove(out string? unregErr))
                         return 0;
                     Console.Error.WriteLine(unregErr ?? "Failed to unregister SlabCam Virtual Camera.");
+                    return 1;
+
+                case "--collect-logs":
+                    if (WindowsDiagnosticsCollector.Collect(out string zipPath, out string? collectErr))
+                    {
+                        Console.WriteLine($"Saved SlabCam diagnostics to: {zipPath}");
+                        return 0;
+                    }
+                    Console.Error.WriteLine(collectErr ?? "Failed to collect SlabCam diagnostics.");
                     return 1;
             }
         }

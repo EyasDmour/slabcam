@@ -164,6 +164,10 @@ jobs:
             | **Windows 11 (x64 Portable)** | **`slabcam-win64.zip`** | Unzip anywhere and launch `slabcam.exe` — prompts once (UAC) on first Start to register `"SlabCam"` virtual camera. |
             | **Linux (x86_64)** | **`slabcam-linux-x64.tar.gz`** | Extract and run `./slabcam` directly, or run `./install.sh` to add to your desktop app launcher & `~/.local/bin`. |
 
+            > **Diagnostics & Logs (Windows 11):**
+            > - Per-process verbose logs for both `slabcam.exe` and `SlabCam.VirtualCam.dll` (inside Windows Camera Frame Server) are written to `C:\ProgramData\SlabCam\logs\`.
+            > - Run **`Collect-SlabCam-Logs.cmd`** (or **Start Menu -> Collect SlabCam Logs**, or `slabcam.exe --collect-logs`) to bundle all logs + registry/ACL/FrameServer status into `Desktop\SlabCam-Diagnostics-*.zip`.
+
             > **Platform notes:**
             > - **Windows 11 (Build 22000+):** Uses Windows 11's native userspace `MFCreateVirtualCamera` API — **no OBS Studio required**, and `"SlabCam"` is visible to Windows Camera, Teams, Discord, Chrome/Edge/Firefox, Zoom, OBS, and DirectShow apps. *(Windows 10 support can be added later via a standalone DirectShow filter such as `tshino/softcam`/`UnityCapture` or by restoring OBS as a Windows 10 fallback.)*
             > - **Linux:** Install the `v4l2loopback` kernel module for your distro (`v4l2loopback-dkms` on Arch/Omarchy/Ubuntu/Debian, `v4l2loopback` on Fedora).

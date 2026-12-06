@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="..\SlabCam\Sinks\VirtualCamProtocol.cs" Link="Shared\VirtualCamProtocol.cs" />
     <Compile Include="..\SlabCam\Sinks\VirtualCamFrameBlitter.cs" Link="Shared\VirtualCamFrameBlitter.cs" />
+    <Compile Include="..\SlabCam\Sinks\DiagLog.cs" Link="Shared\DiagLog.cs" />
   </ItemGroup>
 
   <ItemGroup>

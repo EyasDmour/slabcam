@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SlabCam.VirtualCam;
 
 [GeneratedComClass]
@@ -14,11 +16,13 @@ public partial class VirtualCamMediaSource :
     private readonly Lock _lock = new();
     private readonly MFAttributes _attributes;
     private readonly VirtualCamMediaStream[] _streams;
+    private readonly ConcurrentDictionary<string, int> _seenKsKeys = new();
     private ComObject<IMFMediaEventQueue>? _queue;
     private ComObject<IMFPresentationDescriptor>? _presentationDescriptor;
 
     public VirtualCamMediaSource()
     {
+        DiagLog.Info("MediaSource", "ctor() initializing...");
         _attributes = new MFAttributes(nameof(VirtualCamMediaSource));
         _streams = [new VirtualCamMediaStream(this, 0)];
 
@@ -48,6 +52,7 @@ public partial class VirtualCamMediaSource :
 
         Functions.MFCreateEventQueue(out var queue).ThrowOnError();
         _queue = new ComObject<IMFMediaEventQueue>(queue);
+        DiagLog.Info("MediaSource", $"ctor() ready streams={_streams.Length}");
     }
 
     private int GetStreamIndexById(uint id)
@@ -68,7 +73,15 @@ public partial class VirtualCamMediaSource :
     {
         lock (_lock)
         {
-            return _queue is null ? Constants.MF_E_SHUTDOWN : _queue.Object.BeginGetEvent(callback, state);
+            if (_queue is null)
+            {
+                DiagLog.Warn("MediaSource", "BeginGetEvent -> MF_E_SHUTDOWN");
+                return Constants.MF_E_SHUTDOWN;
+            }
+            HRESULT hr = _queue.Object.BeginGetEvent(callback, state);
+            if (hr.IsError)
+                DiagLog.Warn("MediaSource", $"BeginGetEvent -> hr=0x{hr.Value:X8}");
+            return hr;
         }
     }
 
@@ -79,9 +92,13 @@ public partial class VirtualCamMediaSource :
             if (_queue is null)
             {
                 evt = null!;
+                DiagLog.Warn("MediaSource", "EndGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            return _queue.Object.EndGetEvent(result, out evt);
+            HRESULT hr = _queue.Object.EndGetEvent(result, out evt);
+            if (hr.IsError)
+                DiagLog.Warn("MediaSource", $"EndGetEvent -> hr=0x{hr.Value:X8}");
+            return hr;
         }
     }
 
@@ -96,19 +113,29 @@ public partial class VirtualCamMediaSource :
         if (queue is null)
         {
             evt = null!;
+            DiagLog.Warn("MediaSource", "GetEvent -> MF_E_SHUTDOWN");
             return Constants.MF_E_SHUTDOWN;
         }
 
-        return queue.Object.GetEvent((uint)flags, out evt);
+        HRESULT hr = queue.Object.GetEvent((uint)flags, out evt);
+        if (hr.IsError)
+            DiagLog.Warn("MediaSource", $"GetEvent(flags={flags}) -> hr=0x{hr.Value:X8}");
+        return hr;
     }
 
     public HRESULT QueueEvent(uint type, in Guid extendedType, HRESULT hrStatus, nint value)
     {
         lock (_lock)
         {
-            return _queue is null
-                ? Constants.MF_E_SHUTDOWN
-                : _queue.Object.QueueEventParamVar(type, extendedType, hrStatus, value);
+            if (_queue is null)
+            {
+                DiagLog.Warn("MediaSource", $"QueueEvent(type={type}) -> MF_E_SHUTDOWN");
+                return Constants.MF_E_SHUTDOWN;
+            }
+            HRESULT hr = _queue.Object.QueueEventParamVar(type, extendedType, hrStatus, value);
+            if (hr.IsError)
+                DiagLog.Warn("MediaSource", $"QueueEvent(type={type}) -> hr=0x{hr.Value:X8}");
+            return hr;
         }
     }
 
@@ -119,9 +146,12 @@ public partial class VirtualCamMediaSource :
             if (_presentationDescriptor is null)
             {
                 presentationDescriptor = null!;
+                DiagLog.Warn("MediaSource", "CreatePresentationDescriptor -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
-            return _presentationDescriptor.Object.Clone(out presentationDescriptor);
+            HRESULT hr = _presentationDescriptor.Object.Clone(out presentationDescriptor);
+            DiagLog.Info("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
+            return hr;
         }
     }
 
@@ -131,14 +161,22 @@ public partial class VirtualCamMediaSource :
         return Constants.S_OK;
     }
 
-    public HRESULT Pause() => Constants.MF_E_INVALID_STATE_TRANSITION;
+    public HRESULT Pause()
+    {
+        DiagLog.Info("MediaSource", "Pause() -> MF_E_INVALID_STATE_TRANSITION");
+        return Constants.MF_E_INVALID_STATE_TRANSITION;
+    }
 
     public HRESULT Shutdown()
     {
+        DiagLog.Info("MediaSource", "Shutdown()");
         lock (_lock)
         {
             if (_queue is null)
+            {
+                DiagLog.Warn("MediaSource", "Shutdown() already shut down -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
+            }
 
             foreach (VirtualCamMediaStream stream in _streams)
                 stream.Shutdown();
@@ -153,11 +191,15 @@ public partial class VirtualCamMediaSource :
 
     public unsafe HRESULT Start(IMFPresentationDescriptor? presentationDescriptor, nint guidTimeFormat, nint startPosition)
     {
+        DiagLog.Info("MediaSource", $"Start(pd={presentationDescriptor != null} guidTimeFormat=0x{guidTimeFormat:X} startPos=0x{startPosition:X})");
         if (presentationDescriptor is null)
             return Constants.E_POINTER;
 
         if (guidTimeFormat != 0 && *(Guid*)guidTimeFormat != Guid.Empty)
+        {
+            DiagLog.Warn("MediaSource", $"Start unsupported guidTimeFormat={*(Guid*)guidTimeFormat:B}");
             return Constants.E_INVALIDARG;
+        }
 
         try
         {
@@ -166,11 +208,17 @@ public partial class VirtualCamMediaSource :
                 ComObject<IMFMediaEventQueue>? queue = _queue;
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
+                {
+                    DiagLog.Warn("MediaSource", "Start -> MF_E_SHUTDOWN");
                     return Constants.MF_E_SHUTDOWN;
+                }
 
                 presentationDescriptor.GetStreamDescriptorCount(out uint count).ThrowOnError();
                 if (count != _streams.Length)
+                {
+                    DiagLog.Warn("MediaSource", $"Start stream count mismatch got={count} expected={_streams.Length}");
                     return Constants.E_INVALIDARG;
+                }
 
                 long now = Functions.MFGetSystemTime();
 
@@ -189,6 +237,7 @@ public partial class VirtualCamMediaSource :
                     _streams[index].GetStreamState(out MF_STREAM_STATE state).ThrowOnError();
 
                     bool currentlySelected = wasSelected && state != MF_STREAM_STATE.MF_STREAM_STATE_STOPPED;
+                    DiagLog.Info("MediaSource", $"Start stream[{index}] id={id} selected={selected} wasSelected={wasSelected} state={state} currentlySelected={currentlySelected}");
 
                     if (selected)
                     {
@@ -198,6 +247,7 @@ public partial class VirtualCamMediaSource :
                             ? MF_EVENT_TYPE.MEUpdatedStream
                             : MF_EVENT_TYPE.MENewStream;
 
+                        DiagLog.Info("MediaSource", $"Start queueing {streamEvent} for stream[{index}]");
                         DirectN.Extensions.Com.ComObject.WithComInstanceOfType<IMFMediaStream>(
                             _streams[index],
                             unk => queue.Object.QueueEventParamUnk((uint)streamEvent, Guid.Empty, Constants.S_OK, unk).ThrowOnError(),
@@ -212,6 +262,7 @@ public partial class VirtualCamMediaSource :
                     }
                     else if (currentlySelected)
                     {
+                        DiagLog.Info("MediaSource", $"Start deselecting & stopping stream[{index}]");
                         pd.Object.DeselectStream((uint)index).ThrowOnError();
                         _streams[index].Stop().ThrowOnError();
                     }
@@ -220,17 +271,20 @@ public partial class VirtualCamMediaSource :
                 using var pv = new PropVariant(now);
                 PROPVARIANT detached = pv.Detached;
                 queue.Object.QueueEventParamVar((uint)MF_EVENT_TYPE.MESourceStarted, Guid.Empty, Constants.S_OK, (nint)(&detached)).ThrowOnError();
+                DiagLog.Info("MediaSource", "Start queued MESourceStarted -> S_OK");
                 return Constants.S_OK;
             }
         }
         catch (Exception ex)
         {
+            DiagLog.Error("MediaSource", "Start threw exception", ex);
             return ex.HResult;
         }
     }
 
     public unsafe HRESULT Stop()
     {
+        DiagLog.Info("MediaSource", "Stop()");
         try
         {
             lock (_lock)
@@ -238,7 +292,10 @@ public partial class VirtualCamMediaSource :
                 ComObject<IMFMediaEventQueue>? queue = _queue;
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
+                {
+                    DiagLog.Warn("MediaSource", "Stop -> MF_E_SHUTDOWN");
                     return Constants.MF_E_SHUTDOWN;
+                }
 
                 long now = Functions.MFGetSystemTime();
                 for (int i = 0; i < _streams.Length; i++)
@@ -250,11 +307,13 @@ public partial class VirtualCamMediaSource :
                 using var pv = new PropVariant(now);
                 PROPVARIANT detached = pv.Detached;
                 queue.Object.QueueEventParamVar((uint)MF_EVENT_TYPE.MESourceStopped, Guid.Empty, Constants.S_OK, (nint)(&detached)).ThrowOnError();
+                DiagLog.Info("MediaSource", "Stop queued MESourceStopped -> S_OK");
                 return Constants.S_OK;
             }
         }
         catch (Exception ex)
         {
+            DiagLog.Error("MediaSource", "Stop threw exception", ex);
             return ex.HResult;
         }
     }
@@ -273,6 +332,7 @@ public partial class VirtualCamMediaSource :
             if (index < 0)
             {
                 attributes = null!;
+                DiagLog.Warn("MediaSource", $"GetStreamAttributes({streamIdentifier}) -> E_FAIL");
                 return Constants.E_FAIL;
             }
             attributes = _streams[index].Attributes;
@@ -282,7 +342,11 @@ public partial class VirtualCamMediaSource :
 
     // Returning E_NOTIMPL matches Microsoft's SimpleMediaSource sample: Frame Server
     // allocates CPU-lockable IMF2DBuffer2 surfaces and handles GPU upload automatically.
-    public HRESULT SetD3DManager(nint manager) => Constants.E_NOTIMPL;
+    public HRESULT SetD3DManager(nint manager)
+    {
+        DiagLog.Info("MediaSource", $"SetD3DManager(manager=0x{manager:X}) -> E_NOTIMPL (CPU IMF2DBuffer2 path)");
+        return Constants.E_NOTIMPL;
+    }
 
     public HRESULT SetDefaultAllocator(uint outputStreamID, nint allocator)
     {
@@ -290,8 +354,13 @@ public partial class VirtualCamMediaSource :
         {
             int index = GetStreamIndexById(outputStreamID);
             if (index < 0)
+            {
+                DiagLog.Warn("MediaSource", $"SetDefaultAllocator(stream={outputStreamID}) invalid stream -> E_FAIL");
                 return Constants.E_FAIL;
-            return _streams[index].SetAllocator(allocator);
+            }
+            HRESULT hr = _streams[index].SetAllocator(allocator);
+            DiagLog.Info("MediaSource", $"SetDefaultAllocator(stream={outputStreamID}, allocator=0x{allocator:X}) -> hr=0x{hr.Value:X8}");
+            return hr;
         }
     }
 
@@ -304,10 +373,12 @@ public partial class VirtualCamMediaSource :
             {
                 inputStreamID = 0;
                 usage = 0;
+                DiagLog.Warn("MediaSource", $"GetAllocatorUsage(stream={outputStreamID}) -> E_FAIL");
                 return Constants.E_FAIL;
             }
             inputStreamID = outputStreamID;
             usage = VirtualCamMediaStream.GetAllocatorUsage();
+            DiagLog.Info("MediaSource", $"GetAllocatorUsage(stream={outputStreamID}) -> {usage}");
             return Constants.S_OK;
         }
     }
@@ -315,29 +386,43 @@ public partial class VirtualCamMediaSource :
     public HRESULT GetService(in Guid guidService, in Guid riid, out nint ppvObject)
     {
         ppvObject = 0;
+        LogUniqueKs($"GetService:{guidService:B}:{riid:B}", $"GetService(service={guidService:B}, riid={riid:B}) -> MF_E_UNSUPPORTED_SERVICE");
         return Constants.MF_E_UNSUPPORTED_SERVICE;
     }
 
     public HRESULT KsProperty(in KSIDENTIFIER Property, uint PropertyLength, nint PropertyData, uint DataLength, out uint BytesReturned)
     {
         BytesReturned = 0;
+        var a = Property.Anonymous.Anonymous;
+        LogUniqueKs($"KsProp:{a.Set:B}:{a.Id}:{a.Flags}", $"KsProperty set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND");
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
     }
 
     public HRESULT KsMethod(in KSIDENTIFIER Method, uint MethodLength, nint MethodData, uint DataLength, out uint BytesReturned)
     {
         BytesReturned = 0;
+        var a = Method.Anonymous.Anonymous;
+        LogUniqueKs($"KsMethod:{a.Set:B}:{a.Id}:{a.Flags}", $"KsMethod set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND");
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
     }
 
     public HRESULT KsEvent(in KSIDENTIFIER Event, uint EventLength, nint EventData, uint DataLength, out uint BytesReturned)
     {
         BytesReturned = 0;
+        var a = Event.Anonymous.Anonymous;
+        LogUniqueKs($"KsEvent:{a.Set:B}:{a.Id}:{a.Flags}", $"KsEvent set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND");
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
+    }
+
+    private void LogUniqueKs(string key, string message)
+    {
+        if (_seenKsKeys.TryAdd(key, 1))
+            DiagLog.Info("MediaSource", message);
     }
 
     public void Dispose()
     {
+        DiagLog.Info("MediaSource", "Dispose()");
         foreach (VirtualCamMediaStream stream in _streams)
             stream.Dispose();
         _attributes.Dispose();

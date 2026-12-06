@@ -39,6 +39,8 @@ public static class VirtualCamProtocol
     public static string ProgramDataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SlabCam");
 
+    public static string LogsDir => Path.Combine(ProgramDataDir, "logs");
+
     public static string SharedFramePath => Path.Combine(ProgramDataDir, SharedFileName);
 
     public static string InstalledDllDir =>

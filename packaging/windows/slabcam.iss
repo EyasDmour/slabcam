@@ -44,6 +44,7 @@ Source: "..\..\dist\slabcam-win64\*"; DestDir: "{app}"; Flags: ignoreversion rec
 
 [Icons]
 Name: "{autoprograms}\SlabCam"; Filename: "{app}\slabcam.exe"; Comment: "Turn your Android phone into a webcam"
+Name: "{autoprograms}\Collect SlabCam Logs"; Filename: "{app}\Collect-SlabCam-Logs.cmd"; Comment: "Bundle SlabCam and Windows Frame Server logs to Desktop"
 Name: "{autodesktop}\SlabCam"; Filename: "{app}\slabcam.exe"; Tasks: desktopicon
 
 [Run]
