@@ -17,7 +17,7 @@ public static class VirtualCamProtocol
     public const string SharedFileName = "frame.shm";
 
     public const uint Magic = 0x42414C53u; // "SLAB" (little-endian)
-    public const uint ProtocolVersion = 1u;
+    public const uint ProtocolVersion = 2u;
 
     public const uint StateStopped = 0u;
     public const uint StateStarting = 1u;
@@ -26,12 +26,13 @@ public static class VirtualCamProtocol
     public const int HeaderSizeBytes = 4096;
     public const int SlotCount = 3;
 
-    // 13 MiB per slot accommodates up to 3840x2160 NV12 (12,441,600 bytes) with margin.
-    public const int SlotStrideBytes = 13 * 1024 * 1024;
+    // 25 MiB per slot accommodates up to 4096x4096 NV12 (25,165,824 bytes = 24 MiB) with margin,
+    // including portrait 4K (1512x2688 / 2160x3840) and Max sensor frames (e.g. 3000x4000).
+    public const int SlotStrideBytes = 25 * 1024 * 1024;
     public const long TotalMappingBytes = HeaderSizeBytes + (long)SlotCount * SlotStrideBytes;
 
-    public const int MaxFrameWidth = 3840;
-    public const int MaxFrameHeight = 2160;
+    public const int MaxFrameWidth = 4096;
+    public const int MaxFrameHeight = 4096;
 
     // Treat producer frames older than 2 seconds as stale (e.g. abrupt exit) and output standby.
     public const long StaleHeartbeatTicks = TimeSpan.TicksPerSecond * 2;

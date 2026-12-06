@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using SlabCam.Models;
 using SlabCam.Platform;
+using SlabCam.Sinks;
 
 namespace SlabCam.Discovery;
 
@@ -36,7 +37,7 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(scrcpyBin))
             return "5.0.1";
 
-        string output = await RunCommandCaptureAsync(scrcpyBin, ["--version"], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+        string output = await RunCommandCaptureAsync(scrcpyBin, ["--version"], TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
         Match m = VersionRegex().Match(output);
         return m.Success ? m.Groups[1].Value : "5.0.1";
     }
@@ -47,8 +48,13 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(adbBin))
             throw new FileNotFoundException("Missing required tool: adb");
 
-        string output = await RunCommandCaptureAsync(adbBin, ["devices", "-l"], TimeSpan.FromSeconds(4), ct).ConfigureAwait(false);
-        return ParseDevicesOutput(output);
+        // Cold-starting the ADB server daemon on Windows can take 5+ seconds on first launch.
+        long t0 = Stopwatch.GetTimestamp();
+        string output = await RunCommandCaptureAsync(adbBin, ["devices", "-l"], TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        IReadOnlyList<DeviceInfo> devices = ParseDevicesOutput(output);
+        DiagLog.Info("AdbDiscovery", string.Create(CultureInfo.InvariantCulture,
+            $"adb devices -l found {devices.Count} device(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"));
+        return devices;
     }
 
     public async Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default)
@@ -60,13 +66,17 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         if (string.IsNullOrEmpty(scrcpyBin))
             return [];
 
+        long t0 = Stopwatch.GetTimestamp();
         string output = await RunCommandCaptureAsync(
             scrcpyBin,
             [$"--serial={serial}", "--list-cameras"],
-            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(10),
             ct).ConfigureAwait(false);
 
-        return ParseCamerasOutput(output);
+        IReadOnlyList<CameraInfo> cameras = ParseCamerasOutput(output);
+        DiagLog.Info("AdbDiscovery", string.Create(CultureInfo.InvariantCulture,
+            $"scrcpy --list-cameras ({serial}) found {cameras.Count} camera(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"));
+        return cameras;
     }
 
     public static IReadOnlyList<DeviceInfo> ParseDevicesOutput(string output, Func<string, string>? localizeTransport = null)
@@ -165,11 +175,17 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
         catch (OperationCanceledException)
         {
             TryKill(proc);
+            if (!ct.IsCancellationRequested)
+            {
+                DiagLog.Warn("AdbDiscovery", string.Create(CultureInfo.InvariantCulture,
+                    $"Command timed out after {timeout.TotalSeconds:F1}s: {Path.GetFileName(exePath)} {string.Join(' ', args)}"));
+            }
             throw;
         }
-        catch
+        catch (Exception ex)
         {
             TryKill(proc);
+            DiagLog.Warn("AdbDiscovery", $"Command failed ({Path.GetFileName(exePath)} {string.Join(' ', args)}): {ex.Message}");
             return string.Empty;
         }
     }

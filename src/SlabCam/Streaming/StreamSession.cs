@@ -174,6 +174,29 @@ public sealed partial class StreamSession : IAsyncDisposable
 
     private async Task RunAsync(StreamConfig config, CancellationToken ct)
     {
+        try
+        {
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                bool shouldRetry = await RunAttemptAsync(config, attempt, ct).ConfigureAwait(false);
+                if (!shouldRetry)
+                    break;
+
+                await Task.Delay(700, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            DiagLog.Info("StreamSession", "RunAsync cancelled cleanly.");
+        }
+        finally
+        {
+            StreamStopped?.Invoke();
+        }
+    }
+
+    private async Task<bool> RunAttemptAsync(StreamConfig config, int attempt, CancellationToken ct)
+    {
         Process? serverProc = null;
         Process? ffmpegProc = null;
         TcpClient? videoClient = null;
@@ -182,8 +205,22 @@ public sealed partial class StreamSession : IAsyncDisposable
         Task? serverOutTask = null;
         Task? serverErrTask = null;
         Task? ffmpegErrTask = null;
+        object errorLock = new();
         string serverErrorTail = string.Empty;
         bool forwardActive = false;
+        bool sessionOpened = false;
+
+        string GetErrorTail()
+        {
+            lock (errorLock)
+                return serverErrorTail;
+        }
+
+        void UpdateErrorTail(string candidate)
+        {
+            lock (errorLock)
+                serverErrorTail = SelectBetterServerError(serverErrorTail, candidate);
+        }
 
         try
         {
@@ -207,7 +244,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             _adbBin = adbBin;
             _activeSerial = config.Serial;
             DiagLog.Info("StreamSession",
-                $"RunAsync start serial={config.Serial} camId={config.CameraId} facing={config.CameraFacing} " +
+                $"RunAttempt[{attempt}] start serial={config.Serial} camId={config.CameraId} facing={config.CameraFacing} " +
                 $"ar={config.AspectRatio} preset={config.ResolutionPreset} fps={config.TargetFps} bitrate={config.BitrateBps} " +
                 $"orient={config.CaptureOrientation} zoom={config.InitialZoom:F2} torch={config.InitialTorch} " +
                 $"vdev={config.VirtualDevice} adb={adbBin} ffmpeg={ffmpegBin} jar={serverJar}");
@@ -243,6 +280,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 "video=true",
                 "audio=false",
                 "control=true",
+                "stay_awake=true",
                 "tunnel_forward=true",
                 "send_device_meta=false",
                 "send_frame_meta=true",
@@ -297,15 +335,14 @@ public sealed partial class StreamSession : IAsyncDisposable
                 _atZoomMax = z >= _zoomMax - 0.005;
                 ZoomSynced?.Invoke(z);
             };
-            Action<string> onErrorLine = err => serverErrorTail = err;
 
             serverOutTask = DrainServerStreamAsync(
-                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, onErrorLine, ct);
+                serverProc.StandardOutput, treatAllLinesAsError: false, onZoomLine, UpdateErrorTail, ct);
             serverErrTask = DrainServerStreamAsync(
-                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, onErrorLine, ct);
+                serverProc.StandardError, treatAllLinesAsError: true, onZoomLine, UpdateErrorTail, ct);
 
             long connectT0 = Stopwatch.GetTimestamp();
-            videoClient = await ConnectVideoAndReadDummyAsync(port, () => serverErrorTail, ct).ConfigureAwait(false);
+            videoClient = await ConnectVideoAndReadDummyAsync(port, GetErrorTail, ct).ConfigureAwait(false);
             NetworkStream videoStream = videoClient.GetStream();
 
             controlClient = new TcpClient { NoDelay = true };
@@ -352,11 +389,12 @@ public sealed partial class StreamSession : IAsyncDisposable
                         if (!_videoSink.Open(config.VirtualDevice, w, h, sinkFps, out string? sinkErr))
                             throw new InvalidOperationException(sinkErr ?? "Failed to open virtual camera sink.");
 
+                        sessionOpened = true;
                         streamDims = new FrameDimensions(w, h);
                         if (ffmpegProc is null)
                         {
                             ffmpegProc = StartFfmpegDecoder(ffmpegBin);
-                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, err => serverErrorTail = err, ct);
+                            ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, UpdateErrorTail, ct);
                             decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, ct), ct);
                         }
 
@@ -418,31 +456,57 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             if (decodeTask is not null)
                 await decodeTask.ConfigureAwait(false);
+
+            return false;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            DiagLog.Info("StreamSession", "RunAsync cancelled cleanly.");
+            DiagLog.Info("StreamSession", "RunAttempt cancelled cleanly.");
+            return false;
         }
         catch (EndOfStreamException ex) when (!ct.IsCancellationRequested)
         {
-            DiagLog.Error("StreamSession", $"EndOfStreamException serverErrorTail={serverErrorTail}", ex);
-            StreamError?.Invoke(string.IsNullOrEmpty(serverErrorTail)
+            // Give stderr drain a brief beat to finish reading trailing exception lines before classifying.
+            if (serverErrTask is not null)
+                await Task.WhenAny(serverErrTask, Task.Delay(150)).ConfigureAwait(false);
+
+            string errTail = GetErrorTail();
+            if (attempt == 0 && !sessionOpened && IsTransientCameraBusyError(errTail))
+            {
+                DiagLog.Warn("StreamSession", $"Transient camera-busy startup failure ({errTail}); retrying once in 700ms...");
+                return true;
+            }
+
+            DiagLog.Error("StreamSession", $"EndOfStreamException serverErrorTail={errTail}", ex);
+            StreamError?.Invoke(string.IsNullOrEmpty(errTail)
                 ? "Phone camera stream disconnected."
-                : serverErrorTail);
+                : errTail);
+            return false;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            DiagLog.Error("StreamSession", $"RunAsync exception serverErrorTail={serverErrorTail}", ex);
-            StreamError?.Invoke(string.IsNullOrEmpty(serverErrorTail) ? ex.Message : serverErrorTail);
+            if (serverErrTask is not null)
+                await Task.WhenAny(serverErrTask, Task.Delay(150)).ConfigureAwait(false);
+
+            string errTail = GetErrorTail();
+            if (attempt == 0 && !sessionOpened && IsTransientCameraBusyError(errTail))
+            {
+                DiagLog.Warn("StreamSession", $"Transient camera-busy startup failure ({errTail}); retrying once in 700ms...");
+                return true;
+            }
+
+            DiagLog.Error("StreamSession", $"RunAttempt exception serverErrorTail={errTail}", ex);
+            StreamError?.Invoke(string.IsNullOrEmpty(errTail) ? ex.Message : errTail);
+            return false;
         }
         finally
         {
-            DiagLog.Info("StreamSession", "RunAsync finally teardown...");
+            DiagLog.Info("StreamSession", $"RunAttempt[{attempt}] finally teardown...");
             _pipeline.ResetAll();
             controlClient?.Dispose();
             videoClient?.Dispose();
             KillProcess(ffmpegProc);
-            KillProcess(serverProc);
+            StopServerProcess(serverProc);
 
             if (forwardActive && _forwardPort > 0 && !string.IsNullOrEmpty(_adbBin) && !string.IsNullOrEmpty(_activeSerial))
             {
@@ -475,8 +539,6 @@ public sealed partial class StreamSession : IAsyncDisposable
             {
                 try { await ffmpegErrTask.ConfigureAwait(false); } catch { }
             }
-
-            StreamStopped?.Invoke();
         }
     }
 
@@ -759,6 +821,106 @@ public sealed partial class StreamSession : IAsyncDisposable
             if (Interlocked.CompareExchange(ref location, current - 1, current) == current)
                 return true;
         }
+    }
+
+    internal static string SelectBetterServerError(string current, string candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+            return current;
+
+        string trimmed = candidate.Trim();
+        if (trimmed.Length == 0 ||
+            trimmed.StartsWith("at ", StringComparison.Ordinal) ||
+            trimmed.StartsWith("... ", StringComparison.Ordinal) ||
+            trimmed.StartsWith("Suppressed:", StringComparison.Ordinal))
+        {
+            return current;
+        }
+
+        int curPrio = GetErrorPriority(current);
+        int candPrio = GetErrorPriority(trimmed);
+
+        string cleaned = trimmed.StartsWith("Caused by:", StringComparison.Ordinal)
+            ? trimmed["Caused by:".Length..].Trim()
+            : trimmed;
+
+        if (string.IsNullOrEmpty(current) || candPrio > curPrio || (candPrio == curPrio && curPrio <= 1))
+            return cleaned;
+
+        if (candPrio == 3 && current.Contains("java.io.IOException", StringComparison.Ordinal) &&
+            !cleaned.Contains("java.io.IOException", StringComparison.Ordinal))
+        {
+            return cleaned;
+        }
+
+        return current;
+    }
+
+    internal static bool IsTransientCameraBusyError(string error)
+    {
+        if (string.IsNullOrEmpty(error))
+            return false;
+
+        return error.Contains("CameraAccessException", StringComparison.OrdinalIgnoreCase) ||
+               error.Contains("CAMERA_IN_USE", StringComparison.OrdinalIgnoreCase) ||
+               error.Contains("MAX_CAMERAS_IN_USE", StringComparison.OrdinalIgnoreCase) ||
+               error.Contains("system-wide limit for number of open cameras", StringComparison.OrdinalIgnoreCase) ||
+               error.Contains("already in use", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int GetErrorPriority(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return -1;
+
+        if (line.Contains("CameraAccessException", StringComparison.Ordinal) ||
+            line.StartsWith("Caused by:", StringComparison.Ordinal))
+            return 3;
+
+        if (line.Contains("Camera disconnected", StringComparison.Ordinal) ||
+            (line.Contains("ERROR:", StringComparison.Ordinal) && !line.Contains("Video encoding error", StringComparison.Ordinal)))
+            return 2;
+
+        if (line.Contains("Exception", StringComparison.Ordinal) ||
+            line.Contains("WARN:", StringComparison.Ordinal) ||
+            line.Contains("ERROR:", StringComparison.Ordinal))
+            return 1;
+
+        return 0;
+    }
+
+    private static void StopServerProcess(Process? proc)
+    {
+        if (proc is null)
+            return;
+
+        try
+        {
+            if (!proc.HasExited)
+            {
+                long waitStart = Stopwatch.GetTimestamp();
+                if (proc.WaitForExit(1500))
+                {
+                    DiagLog.Info("StreamSession", string.Create(CultureInfo.InvariantCulture,
+                        $"scrcpy-server exited gracefully in {Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds:F0}ms (code={proc.ExitCode})"));
+                    proc.Dispose();
+                    return;
+                }
+
+                DiagLog.Warn("StreamSession", "scrcpy-server did not exit within 1500ms; forcing process tree kill.");
+            }
+            else
+            {
+                proc.Dispose();
+                return;
+            }
+        }
+        catch
+        {
+            // Fall back to hard kill below.
+        }
+
+        KillProcess(proc);
     }
 
     private static void KillProcess(Process? proc)

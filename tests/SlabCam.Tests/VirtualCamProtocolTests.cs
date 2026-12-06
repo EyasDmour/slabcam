@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using SlabCam.Sinks;
+using SlabCam.Streaming;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -14,6 +15,20 @@ public sealed class VirtualCamProtocolTests
         Assert.Equal(VirtualCamProtocol.HeaderSizeBytes, VirtualCamProtocol.GetSlotOffset(0));
         Assert.Equal(VirtualCamProtocol.HeaderSizeBytes + VirtualCamProtocol.SlotStrideBytes, VirtualCamProtocol.GetSlotOffset(1));
         Assert.True(VirtualCamProtocol.Nv12ByteSize(VirtualCamProtocol.MaxFrameWidth, VirtualCamProtocol.MaxFrameHeight) <= VirtualCamProtocol.SlotStrideBytes);
+
+        // Portrait 4K (1512x2688, 2160x3840) and Max sensor frames (3000x4000) must fit within limits & slot stride.
+        foreach (var (w, h) in new[] { (1512, 2688), (2160, 3840), (3000, 4000) })
+        {
+            Assert.True(w <= VirtualCamProtocol.MaxFrameWidth && h <= VirtualCamProtocol.MaxFrameHeight);
+            Assert.InRange(VirtualCamProtocol.Nv12ByteSize(w, h), 1, VirtualCamProtocol.SlotStrideBytes);
+
+            var fit = VirtualCamFrameBlitter.ComputeEvenFitRect(w, h, 1920, 1080);
+            Assert.Equal(0, fit.DrawW % 2);
+            Assert.Equal(0, fit.DrawH % 2);
+            Assert.Equal(0, fit.OffsetX % 2);
+            Assert.Equal(0, fit.OffsetY % 2);
+            Assert.True(fit.DrawW > 0 && fit.DrawH > 0);
+        }
 
         // Verified IMFVirtualCamera vtable indices (: IMFAttributes (30 methods) : IUnknown (3 methods)).
 #pragma warning disable CA1416
@@ -145,5 +160,31 @@ public sealed class VirtualCamProtocolTests
                 Assert.Equal(255, rgbPtr[3]);
             }
         }
+    }
+
+    [Fact]
+    public void SelectBetterServerErrorPreservesRootCauseOverStackTraceAndFrameWarnings()
+    {
+        string err = string.Empty;
+        string[] lines =
+        [
+            "[server] ERROR: Video encoding error",
+            "java.io.IOException: android.hardware.camera2.CameraAccessException: The system-wide limit for number of open cameras has been reached",
+            "at com.genymobile.scrcpy.video.CameraCapture.init(CameraCapture.java:126)",
+            "Caused by: android.hardware.camera2.CameraAccessException: The system-wide limit for number of open cameras has been reached, and more camera devices cannot be opened until previous instances are closed.",
+            "at java.lang.Thread.run(Thread.java:1571)",
+        ];
+
+        foreach (string line in lines)
+            err = StreamSession.SelectBetterServerError(err, line);
+
+        Assert.StartsWith("android.hardware.camera2.CameraAccessException:", err);
+        Assert.DoesNotContain("at java.lang.Thread.run", err);
+        Assert.True(StreamSession.IsTransientCameraBusyError(err));
+
+        string disconn = string.Empty;
+        disconn = StreamSession.SelectBetterServerError(disconn, "[server] WARN: Camera disconnected");
+        disconn = StreamSession.SelectBetterServerError(disconn, "[server] WARN: Camera capture failed: frame 1050");
+        Assert.Equal("[server] WARN: Camera disconnected", disconn);
     }
 }

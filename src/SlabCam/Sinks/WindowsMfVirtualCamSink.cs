@@ -175,9 +175,10 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         DiagLog.Info("MfSink", string.Create(CultureInfo.InvariantCulture, $"Open(device={devicePath}, {width}x{height} @{fps:F1}fps)"));
 
         if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0 ||
-            width > VirtualCamProtocol.MaxFrameWidth || height > VirtualCamProtocol.MaxFrameHeight)
+            width > VirtualCamProtocol.MaxFrameWidth || height > VirtualCamProtocol.MaxFrameHeight ||
+            VirtualCamProtocol.Nv12ByteSize(width, height) > VirtualCamProtocol.SlotStrideBytes)
         {
-            error = $"Invalid video dimensions: {width}x{height}";
+            error = $"Invalid video dimensions: {width}x{height} (max {VirtualCamProtocol.MaxFrameWidth}x{VirtualCamProtocol.MaxFrameHeight})";
             DiagLog.Error("MfSink", error);
             return false;
         }
