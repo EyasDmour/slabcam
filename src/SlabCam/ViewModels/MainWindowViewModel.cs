@@ -98,6 +98,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ObservableCollection<PresetOption> ResolutionOptions { get; } = [];
     public ObservableCollection<IntOption> FpsOptions { get; } = [];
     public ObservableCollection<IntOption> BitrateOptions { get; } = [];
+    public ObservableCollection<PresetOption> CodecOptions { get; } = [];
     public ObservableCollection<ShortcutRow> ShortcutItems { get; } = [];
 
     [ObservableProperty]
@@ -217,6 +218,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial bool IsHelpOpen { get; set; }
 
     [ObservableProperty]
+    public partial bool ShowFunEffects { get; set; }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLandscape))]
     public partial bool Portrait { get; set; }
 
@@ -232,6 +236,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial IntOption? SelectedBitrate { get; set; }
+
+    [ObservableProperty]
+    public partial PresetOption? SelectedCodec { get; set; }
 
     public string ResolutionPreset
     {
@@ -283,6 +290,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
     private int _bitrateMbps;
+
+    public string VideoCodec
+    {
+        get => _videoCodec;
+        set
+        {
+            string normalized = VideoPresets.NormalizeVideoCodec(value);
+            if (_videoCodec == normalized)
+                return;
+            _videoCodec = normalized;
+            PresetOption? match = CodecOptions.FirstOrDefault(x => x.Key == normalized);
+            if (match is not null)
+                SelectedCodec = match;
+            OnPropertyChanged();
+            ScheduleRestartIfStreaming();
+        }
+    }
+    private string _videoCodec = "h264";
 
     public double CropX => _crop.X;
     public double CropY => _crop.Y;
@@ -441,7 +466,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             InitialZoom: Zoom,
             ZoomMin: ZoomMin,
             ZoomMax: ZoomMax,
-            InitialTorch: Torch);
+            InitialTorch: Torch,
+            VideoCodec: VideoCodec);
 
         _session.Start(config);
     }
@@ -633,6 +659,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         BitrateMbps = value.Value;
     }
 
+    partial void OnSelectedCodecChanged(PresetOption? value)
+    {
+        if (_suppressConfigRestart || value is null || value.Key == _videoCodec)
+            return;
+        VideoCodec = value.Key;
+    }
+
     private async Task InitializeAsync()
     {
         _scrcpyVersion = await _discovery.GetScrcpyVersionAsync();
@@ -702,6 +735,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BitrateOptions.Add(new(24, "24 Mbps"));
             BitrateOptions.Add(new(40, "40 Mbps"));
             SelectedBitrate = BitrateOptions.FirstOrDefault(o => o.Value == _bitrateMbps) ?? BitrateOptions[0];
+
+            CodecOptions.Clear();
+            CodecOptions.Add(new("h264", "H.264"));
+            CodecOptions.Add(new("h265", "H.265"));
+            CodecOptions.Add(new("av1", "AV1"));
+            SelectedCodec = CodecOptions.FirstOrDefault(o => o.Key == _videoCodec) ?? CodecOptions[0];
 
             ShortcutItems.Clear();
             ShortcutItems.Add(new("Space", _loc["Start or stop webcam"]));

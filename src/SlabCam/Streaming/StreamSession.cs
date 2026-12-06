@@ -302,7 +302,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 "send_stream_meta=true",
                 "send_dummy_byte=true",
                 "video_source=camera",
-                "video_codec=h264",
+                $"video_codec={VideoPresets.NormalizeVideoCodec(config.VideoCodec)}",
                 $"video_bit_rate={config.BitrateBps}",
             ];
 
@@ -363,14 +363,21 @@ public sealed partial class StreamSession : IAsyncDisposable
             NetworkStream controlStream = controlClient.GetStream();
             controlWriterTask = DrainControlChannelAsync(controlStream, _controlChannel!, attemptCt);
 
+            string videoCodec = VideoPresets.NormalizeVideoCodec(config.VideoCodec);
+            bool useIvf = VideoPresets.UsesIvfMuxing(videoCodec);
+            const int IvfFileHeaderSize = 32;
+            const int IvfFrameHeaderSize = 12;
+
             byte[] headerBuf = new byte[12];
             await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
-            if (!headerBuf.AsSpan(0, 4).SequenceEqual("h264"u8))
-                throw new InvalidOperationException("Unexpected scrcpy video codec header.");
+            uint receivedCodecId = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
+            if (receivedCodecId != VideoPresets.ScrcpyCodecId(videoCodec))
+                throw new InvalidOperationException($"Unexpected scrcpy video codec header (0x{receivedCodecId:x8}).");
 
             FrameDimensions streamDims = default;
             byte[] pktBuf = new byte[1024 * 1024];
             Task? decodeTask = null;
+            ulong ivfFrameIndex = 0;
             long bwWindowStart = Stopwatch.GetTimestamp();
             long bwBytes = 0;
 
@@ -399,9 +406,17 @@ public sealed partial class StreamSession : IAsyncDisposable
                         streamDims = new FrameDimensions(w, h);
                         if (ffmpegProc is null)
                         {
-                            ffmpegProc = StartFfmpegDecoder(ffmpegBin);
+                            ffmpegProc = StartFfmpegDecoder(ffmpegBin, videoCodec);
                             ffmpegErrTask = DrainFfmpegErrorsAsync(ffmpegProc, UpdateErrorTail, attemptCt);
                             decodeTask = Task.Run(() => ReadDecodedFramesAsync(ffmpegProc, streamDims, attemptCt), attemptCt);
+
+                            if (useIvf)
+                            {
+                                byte[] ivfHeader = new byte[IvfFileHeaderSize];
+                                WriteIvfFileHeader(ivfHeader, "AV01", w, h, (uint)Math.Max(1, (int)Math.Round(sinkFps)));
+                                await ffmpegProc.StandardInput.BaseStream.WriteAsync(ivfHeader, ct).ConfigureAwait(false);
+                                await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
+                            }
                         }
 
                         StreamStarted?.Invoke(streamDims);
@@ -413,12 +428,13 @@ public sealed partial class StreamSession : IAsyncDisposable
                     if (pktSize < 0 || pktSize > 32 * 1024 * 1024)
                         throw new InvalidOperationException($"Corrupt video packet size ({pktSize} bytes).");
 
-                    if (pktSize > pktBuf.Length)
-                        pktBuf = new byte[pktSize];
+                    int headerOffset = useIvf ? IvfFrameHeaderSize : 0;
+                    if (headerOffset + pktSize > pktBuf.Length)
+                        pktBuf = new byte[headerOffset + pktSize];
 
                     if (pktSize > 0)
                     {
-                        await ReadExactAsync(videoStream, pktBuf.AsMemory(0, pktSize), ct).ConfigureAwait(false);
+                        await ReadExactAsync(videoStream, pktBuf.AsMemory(headerOffset, pktSize), ct).ConfigureAwait(false);
                         bwBytes += pktSize;
                         double bwElapsedSec = Stopwatch.GetElapsedTime(bwWindowStart).TotalSeconds;
                         if (bwElapsedSec >= 1.0)
@@ -431,8 +447,11 @@ public sealed partial class StreamSession : IAsyncDisposable
 
                         if (ffmpegProc is { HasExited: false })
                         {
+                            if (useIvf)
+                                WriteIvfFrameHeader(pktBuf.AsSpan(0, IvfFrameHeaderSize), pktSize, ivfFrameIndex++);
+
                             await ffmpegProc.StandardInput.BaseStream
-                                .WriteAsync(pktBuf.AsMemory(0, pktSize), ct)
+                                .WriteAsync(pktBuf.AsMemory(0, headerOffset + pktSize), ct)
                                 .ConfigureAwait(false);
                             await ffmpegProc.StandardInput.BaseStream.FlushAsync(ct).ConfigureAwait(false);
                         }
@@ -703,8 +722,32 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 
-    private static Process StartFfmpegDecoder(string ffmpegBin)
+    internal static void WriteIvfFileHeader(Span<byte> dst, string fourCc, int width, int height, uint fps)
     {
+        dst[0] = (byte)'D';
+        dst[1] = (byte)'K';
+        dst[2] = (byte)'I';
+        dst[3] = (byte)'F';
+        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(4, 2), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(6, 2), 32);
+        Encoding.ASCII.GetBytes(fourCc.AsSpan(0, 4), dst.Slice(8, 4));
+        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(12, 2), (ushort)Math.Clamp(width, 1, ushort.MaxValue));
+        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(14, 2), (ushort)Math.Clamp(height, 1, ushort.MaxValue));
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(16, 4), Math.Max(1u, fps));
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(20, 4), 1u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(24, 4), 0u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(28, 4), 0u);
+    }
+
+    internal static void WriteIvfFrameHeader(Span<byte> dst, int frameSize, ulong pts)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(0, 4), (uint)frameSize);
+        BinaryPrimitives.WriteUInt64LittleEndian(dst.Slice(4, 8), pts);
+    }
+
+    private static Process StartFfmpegDecoder(string ffmpegBin, string videoCodec)
+    {
+        string inputFormat = VideoPresets.FfmpegInputFormat(videoCodec);
         ProcessStartInfo psi = ToolPaths.CreateStartInfo(
             ffmpegBin,
             [
@@ -713,7 +756,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 "-flags", "low_delay",
                 "-fpsprobesize", "0",
                 "-analyzeduration", "100000",
-                "-f", "h264",
+                "-f", inputFormat,
                 "-i", "pipe:0",
                 "-fps_mode", "passthrough",
                 "-f", "rawvideo",

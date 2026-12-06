@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Text;
 using System.Text.RegularExpressions;
 using SlabCam.Services;
 using SlabCam.ViewModels;
@@ -5,6 +7,7 @@ using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
 using SlabCam.Sinks;
+using SlabCam.Streaming;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -234,7 +237,8 @@ public sealed partial class ViewModelAndLocalizationTests
                 nameof(LocalizationService.Landscape), nameof(LocalizationService.Portrait),
                 nameof(LocalizationService.AspectRatio), nameof(LocalizationService.Native),
                 nameof(LocalizationService.Resolution), nameof(LocalizationService.FrameRate),
-                nameof(LocalizationService.Bitrate), nameof(LocalizationService.Shortcuts),
+                nameof(LocalizationService.Bitrate), nameof(LocalizationService.Codec),
+                nameof(LocalizationService.FunEffects), nameof(LocalizationService.Shortcuts),
             })
             {
                 using var loc = new LocalizationService("en");
@@ -360,5 +364,64 @@ public sealed partial class ViewModelAndLocalizationTests
         vm.LiveBandwidthMbps = 15.84;
 
         Assert.Equal("LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 1.0x · /dev/video2", vm.StatusPillText);
+    }
+
+    [Fact]
+    public void CodecOptionsFunEffectsToggleAndIvfFraming()
+    {
+        Assert.Equal("h264", VideoPresets.NormalizeVideoCodec(null));
+        Assert.Equal("h265", VideoPresets.NormalizeVideoCodec("HEVC"));
+        Assert.Equal("av1", VideoPresets.NormalizeVideoCodec("av1"));
+        Assert.Equal(0x68323634u, VideoPresets.ScrcpyCodecId("h264"));
+        Assert.Equal(0x68323635u, VideoPresets.ScrcpyCodecId("h265"));
+        Assert.Equal(0x00617631u, VideoPresets.ScrcpyCodecId("av1"));
+        Assert.Equal("h264", VideoPresets.FfmpegInputFormat("h264"));
+        Assert.Equal("hevc", VideoPresets.FfmpegInputFormat("h265"));
+        Assert.Equal("ivf", VideoPresets.FfmpegInputFormat("av1"));
+        Assert.False(VideoPresets.UsesIvfMuxing("h264"));
+        Assert.False(VideoPresets.UsesIvfMuxing("h265"));
+        Assert.True(VideoPresets.UsesIvfMuxing("av1"));
+
+        byte[] fileHdr = new byte[32];
+        StreamSession.WriteIvfFileHeader(fileHdr, "AV01", 1920, 1080, 60);
+        Assert.Equal("DKIF", Encoding.ASCII.GetString(fileHdr, 0, 4));
+        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(4, 2)));
+        Assert.Equal((ushort)32, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(6, 2)));
+        Assert.Equal("AV01", Encoding.ASCII.GetString(fileHdr, 8, 4));
+        Assert.Equal((ushort)1920, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(12, 2)));
+        Assert.Equal((ushort)1080, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(14, 2)));
+        Assert.Equal(60u, BinaryPrimitives.ReadUInt32LittleEndian(fileHdr.AsSpan(16, 4)));
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(fileHdr.AsSpan(20, 4)));
+
+        byte[] frameHdr = new byte[12];
+        StreamSession.WriteIvfFrameHeader(frameHdr, 4321, 7ul);
+        Assert.Equal(4321u, BinaryPrimitives.ReadUInt32LittleEndian(frameHdr.AsSpan(0, 4)));
+        Assert.Equal(7ul, BinaryPrimitives.ReadUInt64LittleEndian(frameHdr.AsSpan(4, 8)));
+
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        using var loc = new LocalizationService("en");
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: false);
+
+        Assert.False(vm.ShowFunEffects);
+        vm.ShowFunEffects = true;
+        Assert.True(vm.ShowFunEffects);
+
+        Assert.Equal("h264", vm.VideoCodec);
+        Assert.Equal(["h264", "h265", "av1"], vm.CodecOptions.Select(o => o.Key).ToArray());
+
+        vm.VideoCodec = "h265";
+        Assert.Equal("h265", vm.SelectedCodec?.Key);
+        vm.SelectedCodec = vm.CodecOptions[2];
+        Assert.Equal("av1", vm.VideoCodec);
     }
 }

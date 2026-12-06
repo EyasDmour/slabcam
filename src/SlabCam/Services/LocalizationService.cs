@@ -51,6 +51,7 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string Torch => this["Torch"];
     public string Mirror => this["Mirror"];
     public string Flip180 => this["Flip 180°"];
+    public string FunEffects => this["Fun Effects"];
     public string SpinThatShit => this["Spin That Shit"];
     public string Obamified => this["Obamified"];
     public string ObamifyTooltip => this["Freeze frame and morph pixels into Obama (adapted from Spu7Nix/obamify, MIT)"];
@@ -73,6 +74,7 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
     public string Resolution => this["Resolution"];
     public string FrameRate => this["Frame Rate"];
     public string Bitrate => this["Bitrate"];
+    public string Codec => this["Codec"];
     public string Shortcuts => this["Shortcuts"];
 
     [IndexerName("Item")]
