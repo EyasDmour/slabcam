@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${SLABCAM_VERSION:-0.1.0}"
+version="${SLABCAM_VERSION:-0.2.0}"
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -10,7 +9,8 @@ using SlabCam.Models;
 namespace SlabCam.Controls;
 
 /// <summary>
-/// High-throughput zero-copy preview control rendering BGRA32 camera frames aspect-fitted inside bounds.
+/// High-throughput preview control rendering BGRA32 camera frames aspect-fitted inside bounds
+/// via a lock-minimal triple-buffered mailbox.
 /// </summary>
 public sealed class ViewfinderControl : Control
 {
@@ -24,14 +24,23 @@ public sealed class ViewfinderControl : Control
             nameof(HasFrame),
             static c => c.HasFrame);
 
-    private readonly object _uploadLock = new();
+    private readonly object _producerLock = new();
+    private readonly object _swapLock = new();
     private WriteableBitmap? _bitmap;
-    private byte[] _stagingBgra = [];
-    private FrameDimensions _stagingSize;
+    private byte[] _writeBuf = [];
+    private byte[] _mailboxBuf = [];
+    private byte[] _readBuf = [];
+    private FrameDimensions _mailboxSize;
+    private bool _hasMailboxFrame;
     private int _uploadPending;
 
     private Rect _contentRect;
     private bool _hasFrame;
+
+    public ViewfinderControl()
+    {
+        RenderOptions.SetBitmapInterpolationMode(this, BitmapInterpolationMode.LowQuality);
+    }
 
     public Rect ContentRect
     {
@@ -46,7 +55,7 @@ public sealed class ViewfinderControl : Control
     }
 
     /// <summary>
-    /// Thread-safe: called from the decoder worker thread to stage a BGRA32 frame and coalesce UI repaints.
+    /// Thread-safe: called from the preview worker thread to stage a BGRA32 frame and coalesce UI repaints.
     /// </summary>
     public void EnqueueFrame(ReadOnlySpan<byte> bgraPixels, FrameDimensions dimensions)
     {
@@ -57,12 +66,18 @@ public sealed class ViewfinderControl : Control
         if (bgraPixels.Length < required)
             return;
 
-        lock (_uploadLock)
+        lock (_producerLock)
         {
-            if (_stagingBgra.Length < required)
-                _stagingBgra = new byte[required];
-            bgraPixels[..required].CopyTo(_stagingBgra);
-            _stagingSize = dimensions;
+            if (_writeBuf.Length < required)
+                _writeBuf = new byte[required];
+            bgraPixels[..required].CopyTo(_writeBuf);
+
+            lock (_swapLock)
+            {
+                (_writeBuf, _mailboxBuf) = (_mailboxBuf, _writeBuf);
+                _mailboxSize = dimensions;
+                _hasMailboxFrame = true;
+            }
         }
 
         if (Interlocked.CompareExchange(ref _uploadPending, 1, 0) == 0)
@@ -71,9 +86,10 @@ public sealed class ViewfinderControl : Control
 
     public void ClearFrame()
     {
-        lock (_uploadLock)
+        lock (_swapLock)
         {
-            _stagingSize = default;
+            _hasMailboxFrame = false;
+            _mailboxSize = default;
         }
 
         void ResetOnUi()
@@ -110,32 +126,51 @@ public sealed class ViewfinderControl : Control
             ContentRect = ComputeContentRect(e.NewSize, _bitmap.PixelSize);
     }
 
-    private void FlushStagedFrame()
+    private unsafe void FlushStagedFrame()
     {
+        // Reset pending before reading the mailbox so concurrent producers never miss a wakeup.
         Interlocked.Exchange(ref _uploadPending, 0);
 
         FrameDimensions dims;
-        lock (_uploadLock)
+        lock (_swapLock)
         {
-            dims = _stagingSize;
-            if (!dims.IsValid)
+            if (!_hasMailboxFrame || !_mailboxSize.IsValid)
                 return;
 
-            if (_bitmap is null || _bitmap.PixelSize.Width != dims.Width || _bitmap.PixelSize.Height != dims.Height)
-            {
-                _bitmap?.Dispose();
-                _bitmap = new WriteableBitmap(
-                    new PixelSize(dims.Width, dims.Height),
-                    new Vector(96, 96),
-                    PixelFormat.Bgra8888,
-                    AlphaFormat.Opaque);
-            }
+            dims = _mailboxSize;
+            _hasMailboxFrame = false;
+            (_readBuf, _mailboxBuf) = (_mailboxBuf, _readBuf);
+        }
 
-            using ILockedFramebuffer fb = _bitmap.Lock();
-            int rowBytes = dims.Width * 4;
-            for (int y = 0; y < dims.Height; y++)
+        if (_bitmap is null || _bitmap.PixelSize.Width != dims.Width || _bitmap.PixelSize.Height != dims.Height)
+        {
+            _bitmap?.Dispose();
+            _bitmap = new WriteableBitmap(
+                new PixelSize(dims.Width, dims.Height),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Opaque);
+        }
+
+        int rowBytes = dims.Width * 4;
+        int totalBytes = rowBytes * dims.Height;
+        if (_readBuf.Length < totalBytes)
+            return;
+
+        using (ILockedFramebuffer fb = _bitmap.Lock())
+        {
+            fixed (byte* srcPtr = _readBuf)
             {
-                Marshal.Copy(_stagingBgra, y * rowBytes, fb.Address + y * fb.RowBytes, rowBytes);
+                byte* dstPtr = (byte*)fb.Address;
+                if (fb.RowBytes == rowBytes)
+                {
+                    Buffer.MemoryCopy(srcPtr, dstPtr, (long)fb.RowBytes * dims.Height, totalBytes);
+                }
+                else
+                {
+                    for (int y = 0; y < dims.Height; y++)
+                        Buffer.MemoryCopy(srcPtr + y * rowBytes, dstPtr + y * fb.RowBytes, fb.RowBytes, rowBytes);
+                }
             }
         }
 

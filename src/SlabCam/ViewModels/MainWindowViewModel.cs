@@ -62,6 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _session.StreamStopped += OnSessionStopped;
         _session.StreamError += OnSessionError;
         _session.LiveFpsChanged += fps => _dispatch(() => LiveFps = fps);
+        _session.LiveBandwidthMbpsChanged += mbps => _dispatch(() => LiveBandwidthMbps = mbps);
         _session.ZoomSynced += z => _dispatch(() =>
         {
             if (Math.Abs(Zoom - z) > 0.01)
@@ -97,6 +98,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ObservableCollection<PresetOption> ResolutionOptions { get; } = [];
     public ObservableCollection<IntOption> FpsOptions { get; } = [];
     public ObservableCollection<IntOption> BitrateOptions { get; } = [];
+    public ObservableCollection<PresetOption> CodecOptions { get; } = [];
     public ObservableCollection<ShortcutRow> ShortcutItems { get; } = [];
 
     [ObservableProperty]
@@ -133,6 +135,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusPillText))]
     public partial double LiveFps { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusPillText))]
+    public partial double LiveBandwidthMbps { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ZoomSliderPosition), nameof(ZoomLabelText), nameof(StatusPillText), nameof(IsUwHighlighted), nameof(IsOneXHighlighted), nameof(IsTeleHighlighted))]
@@ -212,6 +218,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial bool IsHelpOpen { get; set; }
 
     [ObservableProperty]
+    public partial bool ShowFunEffects { get; set; }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLandscape))]
     public partial bool Portrait { get; set; }
 
@@ -227,6 +236,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial IntOption? SelectedBitrate { get; set; }
+
+    [ObservableProperty]
+    public partial PresetOption? SelectedCodec { get; set; }
 
     public string ResolutionPreset
     {
@@ -279,6 +291,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
     private int _bitrateMbps;
 
+    public string VideoCodec
+    {
+        get => _videoCodec;
+        set
+        {
+            string normalized = VideoPresets.NormalizeVideoCodec(value);
+            if (_videoCodec == normalized)
+                return;
+            _videoCodec = normalized;
+            PresetOption? match = CodecOptions.FirstOrDefault(x => x.Key == normalized);
+            if (match is not null)
+                SelectedCodec = match;
+            OnPropertyChanged();
+            ScheduleRestartIfStreaming();
+        }
+    }
+    private string _videoCodec = "h264";
+
     public double CropX => _crop.X;
     public double CropY => _crop.Y;
     public double CropW => _crop.W;
@@ -315,13 +345,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice);
 
     public string StatusPillText => IsStreaming
-        ? _loc.Format("LIVE · %1×%2 · %3 fps · %4x · %5",
+        ? _loc.Format("LIVE · %1×%2 · %3 fps · %4 · %5x · %6",
             StreamWidth,
             StreamHeight,
             LiveFps.ToString("F0", CultureInfo.InvariantCulture),
+            FormatBandwidth(LiveBandwidthMbps),
             Zoom.ToString("F1", CultureInfo.InvariantCulture),
             VirtualDevice)
         : _loc["Starting…"];
+
+    internal static string FormatBandwidth(double mbps)
+    {
+        if (!double.IsFinite(mbps) || mbps <= 0.0005)
+            return "0.0 Mbps";
+
+        return mbps < 1.0
+            ? string.Create(CultureInfo.InvariantCulture, $"{mbps * 1000.0:F0} kbps")
+            : string.Create(CultureInfo.InvariantCulture, $"{mbps:F1} Mbps");
+    }
 
     public string ZoomLabelText => $"{Zoom.ToString("F2", CultureInfo.InvariantCulture)}x";
 
@@ -427,7 +468,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             InitialZoom: Zoom,
             ZoomMin: ZoomMin,
             ZoomMax: ZoomMax,
-            InitialTorch: Torch);
+            InitialTorch: Torch,
+            VideoCodec: VideoCodec);
 
         _session.Start(config);
     }
@@ -620,6 +662,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         BitrateMbps = value.Value;
     }
 
+    partial void OnSelectedCodecChanged(PresetOption? value)
+    {
+        if (_suppressConfigRestart || value is null || value.Key == _videoCodec)
+            return;
+        VideoCodec = value.Key;
+    }
+
     private async Task InitializeAsync()
     {
         _scrcpyVersion = await _discovery.GetScrcpyVersionAsync();
@@ -689,6 +738,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BitrateOptions.Add(new(24, "24 Mbps"));
             BitrateOptions.Add(new(40, "40 Mbps"));
             SelectedBitrate = BitrateOptions.FirstOrDefault(o => o.Value == _bitrateMbps) ?? BitrateOptions[0];
+
+            CodecOptions.Clear();
+            CodecOptions.Add(new("h264", "H.264"));
+            CodecOptions.Add(new("h265", "H.265"));
+            CodecOptions.Add(new("av1", "AV1"));
+            SelectedCodec = CodecOptions.FirstOrDefault(o => o.Key == _videoCodec) ?? CodecOptions[0];
 
             ShortcutItems.Clear();
             ShortcutItems.Add(new("Space", _loc["Start or stop webcam"]));
@@ -776,6 +831,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         StreamWidth = 0;
         StreamHeight = 0;
         LiveFps = 0.0;
+        LiveBandwidthMbps = 0.0;
         IsSpinning = false;
         IsObamified = false;
         HasFrame = false;

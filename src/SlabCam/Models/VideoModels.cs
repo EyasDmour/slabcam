@@ -71,10 +71,34 @@ public sealed record StreamConfig(
     double InitialZoom,
     double ZoomMin,
     double ZoomMax,
-    bool InitialTorch);
+    bool InitialTorch,
+    string VideoCodec = "h264");
 
 public static class VideoPresets
 {
+    public static string NormalizeVideoCodec(string? codec) => codec?.Trim().ToLowerInvariant() switch
+    {
+        "h265" or "hevc" => "h265",
+        "av1" => "av1",
+        _ => "h264",
+    };
+
+    public static uint ScrcpyCodecId(string? codec) => NormalizeVideoCodec(codec) switch
+    {
+        "h265" => 0x68323635u, // "h265"
+        "av1" => 0x00617631u,  // "\0av1"
+        _ => 0x68323634u,      // "h264"
+    };
+
+    public static string FfmpegInputFormat(string? codec) => NormalizeVideoCodec(codec) switch
+    {
+        "h265" => "hevc",
+        "av1" => "ivf",
+        _ => "h264",
+    };
+
+    public static bool UsesIvfMuxing(string? codec) => NormalizeVideoCodec(codec) == "av1";
+
     public static int AutoBitrateMbps(string preset) => preset switch
     {
         "480p" => 4,

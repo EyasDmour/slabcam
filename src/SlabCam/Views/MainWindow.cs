@@ -76,7 +76,6 @@ public sealed class MainWindow : Window
         var left = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            RowSpacing = 12,
         };
 
         Control banner = BuildErrorBanner();
@@ -129,6 +128,7 @@ public sealed class MainWindow : Window
 
         var banner = new Border
         {
+            Margin = new Thickness(0, 0, 0, 12),
             Padding = new Thickness(10, 8),
             Child = row,
         };
@@ -275,47 +275,59 @@ public sealed class MainWindow : Window
     {
         var bar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,*,Auto,Auto"),
-            ColumnSpacing = 8,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(0, 12, 0, 0),
+        };
+
+        var leftControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
         };
 
         var stream = SlabButton(new Binding(nameof(MainWindowViewModel.StreamButtonText)), primary: true);
         stream.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ToggleStreamCommand)));
-        Grid.SetColumn(stream, 0);
-        bar.Children.Add(stream);
+        leftControls.Children.Add(stream);
 
         var uw = SlabButton(LocBinding(nameof(LocalizationService.Uw)));
         uw.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasUltrawide)));
         uw.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.SelectPresetZoomCommand)));
         uw.Bind(Button.CommandParameterProperty, new Binding(nameof(MainWindowViewModel.ZoomMin)));
         RegisterActive(nameof(MainWindowViewModel.IsUwHighlighted), vm => vm.IsUwHighlighted, uw);
-        Grid.SetColumn(uw, 1);
-        bar.Children.Add(uw);
+        leftControls.Children.Add(uw);
 
         var oneX = SlabButton("1x");
         oneX.Click += (_, _) => ViewModel?.SetZoom(1.0);
         RegisterActive(nameof(MainWindowViewModel.IsOneXHighlighted), vm => vm.IsOneXHighlighted, oneX);
-        Grid.SetColumn(oneX, 2);
-        bar.Children.Add(oneX);
+        leftControls.Children.Add(oneX);
 
         var tele = SlabButton(LocBinding(nameof(LocalizationService.Tele)));
         tele.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasTelephoto)));
         tele.Click += (_, _) => ViewModel?.SetZoom(5.0);
         RegisterActive(nameof(MainWindowViewModel.IsTeleHighlighted), vm => vm.IsTeleHighlighted, tele);
-        Grid.SetColumn(tele, 3);
-        bar.Children.Add(tele);
+        leftControls.Children.Add(tele);
+
+        Grid.SetColumn(leftControls, 0);
+        bar.Children.Add(leftControls);
+
+        var rightControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+        };
 
         var lockRatio = new CheckBox { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
         lockRatio.Bind(ContentControl.ContentProperty, LocBinding(nameof(LocalizationService.LockCropRatio)));
         lockRatio.Bind(ToggleButton.IsCheckedProperty, new Binding(nameof(MainWindowViewModel.CropLockAspect)) { Mode = BindingMode.TwoWay });
-        Grid.SetColumn(lockRatio, 5);
-        bar.Children.Add(lockRatio);
+        rightControls.Children.Add(lockRatio);
 
         var resetCrop = SlabButton(LocBinding(nameof(LocalizationService.ResetCrop)));
         resetCrop.Bind(IsEnabledProperty, new Binding(nameof(MainWindowViewModel.CropActive)));
         resetCrop.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ResetCropCommand)));
-        Grid.SetColumn(resetCrop, 6);
-        bar.Children.Add(resetCrop);
+        rightControls.Children.Add(resetCrop);
+
+        Grid.SetColumn(rightControls, 2);
+        bar.Children.Add(rightControls);
 
         return bar;
     }
@@ -335,24 +347,8 @@ public sealed class MainWindow : Window
         panel.Children.Add(BuildToggleRow(nameof(LocalizationService.Torch), nameof(MainWindowViewModel.Torch)));
         panel.Children.Add(BuildToggleRow(nameof(LocalizationService.Mirror), nameof(MainWindowViewModel.Mirror)));
         panel.Children.Add(BuildToggleRow(nameof(LocalizationService.Flip180), nameof(MainWindowViewModel.Flip180)));
-
-        var spin = SlabButton(LocBinding(nameof(LocalizationService.SpinThatShit)));
-        spin.HorizontalAlignment = HorizontalAlignment.Stretch;
-        spin.Padding = new Thickness(12, 5);
-        spin.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.SpinThatShitCommand)));
-        RegisterActive(nameof(MainWindowViewModel.IsSpinning), vm => vm.IsSpinning, spin);
-        panel.Children.Add(spin);
-
-        var obamify = SlabButton(new Binding(nameof(MainWindowViewModel.ObamifyButtonText)));
-        obamify.HorizontalAlignment = HorizontalAlignment.Stretch;
-        obamify.Padding = new Thickness(12, 5);
-        obamify.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ToggleObamifyCommand)));
-        obamify.Bind(ToolTip.TipProperty, LocBinding(nameof(LocalizationService.ObamifyTooltip)));
-        RegisterActive(nameof(MainWindowViewModel.IsObamified), vm => vm.IsObamified, obamify);
-        panel.Children.Add(obamify);
-
-        panel.Children.Add(BuildObamaStrength());
-        panel.Children.Add(BuildTargetPicker());
+        panel.Children.Add(BuildToggleRow(nameof(LocalizationService.FunEffects), nameof(MainWindowViewModel.ShowFunEffects)));
+        panel.Children.Add(BuildFunEffectsPanel());
         panel.Children.Add(Divider());
 
         panel.Children.Add(SectionHeader(nameof(LocalizationService.VideoOutput)));
@@ -572,30 +568,61 @@ public sealed class MainWindow : Window
         return grid;
     }
 
+    private Control BuildFunEffectsPanel()
+    {
+        var stack = new StackPanel { Spacing = 5 };
+
+        var spin = SlabButton(LocBinding(nameof(LocalizationService.SpinThatShit)));
+        spin.HorizontalAlignment = HorizontalAlignment.Stretch;
+        spin.Padding = new Thickness(12, 5);
+        spin.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.SpinThatShitCommand)));
+        RegisterActive(nameof(MainWindowViewModel.IsSpinning), vm => vm.IsSpinning, spin);
+        stack.Children.Add(spin);
+
+        var obamify = SlabButton(new Binding(nameof(MainWindowViewModel.ObamifyButtonText)));
+        obamify.HorizontalAlignment = HorizontalAlignment.Stretch;
+        obamify.Padding = new Thickness(12, 5);
+        obamify.Bind(Button.CommandProperty, new Binding(nameof(MainWindowViewModel.ToggleObamifyCommand)));
+        obamify.Bind(ToolTip.TipProperty, LocBinding(nameof(LocalizationService.ObamifyTooltip)));
+        RegisterActive(nameof(MainWindowViewModel.IsObamified), vm => vm.IsObamified, obamify);
+        stack.Children.Add(obamify);
+
+        stack.Children.Add(BuildObamaStrength());
+        stack.Children.Add(BuildTargetPicker());
+        stack.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ShowFunEffects)));
+        return stack;
+    }
+
     private Control BuildVideoOptions()
     {
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,6,*,6,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,8,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            RowSpacing = 6,
             Margin = new Thickness(0, 2, 0, 0),
         };
 
-        grid.Children.Add(BuildOptionColumn(0, nameof(LocalizationService.Resolution),
+        grid.Children.Add(BuildOptionColumn(0, 0, nameof(LocalizationService.Resolution),
             nameof(MainWindowViewModel.ResolutionOptions), nameof(MainWindowViewModel.SelectedResolution),
             ItemLabel<PresetOption>(o => o.Label, trim: false)));
 
-        grid.Children.Add(BuildOptionColumn(2, nameof(LocalizationService.FrameRate),
+        grid.Children.Add(BuildOptionColumn(0, 2, nameof(LocalizationService.FrameRate),
             nameof(MainWindowViewModel.FpsOptions), nameof(MainWindowViewModel.SelectedFps),
             ItemLabel<IntOption>(o => o.Label, trim: false)));
 
-        grid.Children.Add(BuildOptionColumn(4, nameof(LocalizationService.Bitrate),
+        grid.Children.Add(BuildOptionColumn(1, 0, nameof(LocalizationService.Bitrate),
             nameof(MainWindowViewModel.BitrateOptions), nameof(MainWindowViewModel.SelectedBitrate),
             ItemLabel<IntOption>(o => o.Label, trim: false)));
+
+        grid.Children.Add(BuildOptionColumn(1, 2, nameof(LocalizationService.Codec),
+            nameof(MainWindowViewModel.CodecOptions), nameof(MainWindowViewModel.SelectedCodec),
+            ItemLabel<PresetOption>(o => o.Label, trim: false)));
 
         return grid;
     }
 
-    private Control BuildOptionColumn(int column, string labelKey, string itemsPath, string selectedPath, IDataTemplate template)
+    private Control BuildOptionColumn(int row, int column, string labelKey, string itemsPath, string selectedPath, IDataTemplate template)
     {
         var label = new TextBlock { FontSize = 12 };
         label.Bind(TextBlock.TextProperty, LocBinding(labelKey));
@@ -608,6 +635,7 @@ public sealed class MainWindow : Window
         var stack = new StackPanel { Spacing = 4 };
         stack.Children.Add(label);
         stack.Children.Add(combo);
+        Grid.SetRow(stack, row);
         Grid.SetColumn(stack, column);
         return stack;
     }

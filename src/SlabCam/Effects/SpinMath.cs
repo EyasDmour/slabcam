@@ -224,45 +224,35 @@ public static class SpinMath
             byte* dstU = dstPtr + yBytes;
             byte* dstV = dstU + cBytes;
 
-            float fDstW = dstW;
-            float fDstH = dstH;
-            int maxSx = dstW - 1;
-            int maxSy = dstH - 1;
+            int ySpan = maxY - minY + 1;
+            int yStrips = ySpan >= 128 && Environment.ProcessorCount > 1
+                ? Math.Min(Environment.ProcessorCount, 8)
+                : 1;
 
-            for (int dy = minY; dy <= maxY; dy++)
+            if (yStrips == 1)
             {
-                float fy = dy;
-                float fxMin = minX;
-                float den = yHom.Dx * fxMin + yHom.Dy * fy + yHom.D0;
-                float numU = yHom.Ux * fxMin + yHom.Uy * fy + yHom.U0;
-                float numV = yHom.Vx * fxMin + yHom.Vy * fy + yHom.V0;
-                byte* dstRow = dstY + dy * dstW;
-
-                for (int dx = minX; dx <= maxX; dx++)
+                RenderSpinLumaRows(
+                    srcY, dstY, shadeLut, dstW, dstH,
+                    minX, maxX, minY, maxY, yHom,
+                    drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV, borderY);
+            }
+            else
+            {
+                nint srcYAddr = (nint)srcY;
+                nint dstYAddr = (nint)dstY;
+                nint shadeLutAddr = (nint)shadeLut;
+                int rowsPerStrip = (ySpan + yStrips - 1) / yStrips;
+                Parallel.For(0, yStrips, s =>
                 {
-                    if (den > 1e-6f && numU >= 0.0f && numU < den && numV >= 0.0f && numV < den)
-                    {
-                        float invDen = 1.0f / den;
-                        float u = numU * invDen;
-                        float v = numV * invDen;
-                        if (drawBorder && (u < borderU || u > oneMinusBorderU || v < borderV || v > oneMinusBorderV))
-                        {
-                            dstRow[dx] = borderY;
-                        }
-                        else
-                        {
-                            int sx = (int)(u * fDstW);
-                            int sy = (int)(v * fDstH);
-                            if (sx > maxSx) sx = maxSx;
-                            if (sy > maxSy) sy = maxSy;
-                            dstRow[dx] = shadeLut[srcY[sy * dstW + sx]];
-                        }
-                    }
-
-                    den += yHom.Dx;
-                    numU += yHom.Ux;
-                    numV += yHom.Vx;
-                }
+                    int rowStart = minY + s * rowsPerStrip;
+                    if (rowStart > maxY)
+                        return;
+                    int rowEnd = Math.Min(maxY, rowStart + rowsPerStrip - 1);
+                    RenderSpinLumaRows(
+                        (byte*)srcYAddr, (byte*)dstYAddr, (byte*)shadeLutAddr, dstW, dstH,
+                        minX, maxX, rowStart, rowEnd, yHom,
+                        drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV, borderY);
+                });
             }
 
             int cMinX = Math.Clamp(minX / 2 - 1, 0, dstCw - 1);
@@ -270,44 +260,157 @@ public static class SpinMath
             int cMinY = Math.Clamp(minY / 2 - 1, 0, dstCh - 1);
             int cMaxY = Math.Clamp(maxY / 2 + 1, 0, dstCh - 1);
 
-            float fDstCw = dstCw;
-            float fDstCh = dstCh;
-            int maxCx = dstCw - 1;
-            int maxCy = dstCh - 1;
+            int cSpan = cMaxY - cMinY + 1;
+            int cStrips = cSpan >= 128 && Environment.ProcessorCount > 1
+                ? Math.Min(Environment.ProcessorCount, 8)
+                : 1;
 
-            for (int dy = cMinY; dy <= cMaxY; dy++)
+            if (cStrips == 1)
             {
-                float fy = dy;
-                float fxMin = cMinX;
-                float den = cHom.Dx * fxMin + cHom.Dy * fy + cHom.D0;
-                float numU = cHom.Ux * fxMin + cHom.Uy * fy + cHom.U0;
-                float numV = cHom.Vx * fxMin + cHom.Vy * fy + cHom.V0;
-                byte* dstURow = dstU + dy * dstCw;
-                byte* dstVRow = dstV + dy * dstCw;
-
-                for (int dx = cMinX; dx <= cMaxX; dx++)
+                RenderSpinChromaRows(
+                    srcU, srcV, dstU, dstV, chromaShadeLut, dstCw, dstCh,
+                    cMinX, cMaxX, cMinY, cMaxY, cHom,
+                    drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV);
+            }
+            else
+            {
+                nint srcUAddr = (nint)srcU;
+                nint srcVAddr = (nint)srcV;
+                nint dstUAddr = (nint)dstU;
+                nint dstVAddr = (nint)dstV;
+                nint chromaLutAddr = (nint)chromaShadeLut;
+                int rowsPerStrip = (cSpan + cStrips - 1) / cStrips;
+                Parallel.For(0, cStrips, s =>
                 {
-                    if (den > 1e-6f && numU >= 0.0f && numU < den && numV >= 0.0f && numV < den)
-                    {
-                        float invDen = 1.0f / den;
-                        float u = numU * invDen;
-                        float v = numV * invDen;
-                        if (!drawBorder || (u >= borderU && u <= oneMinusBorderU && v >= borderV && v <= oneMinusBorderV))
-                        {
-                            int sx = (int)(u * fDstCw);
-                            int sy = (int)(v * fDstCh);
-                            if (sx > maxCx) sx = maxCx;
-                            if (sy > maxCy) sy = maxCy;
-                            int srcIdx = sy * dstCw + sx;
-                            dstURow[dx] = chromaShadeLut[srcU[srcIdx]];
-                            dstVRow[dx] = chromaShadeLut[srcV[srcIdx]];
-                        }
-                    }
+                    int rowStart = cMinY + s * rowsPerStrip;
+                    if (rowStart > cMaxY)
+                        return;
+                    int rowEnd = Math.Min(cMaxY, rowStart + rowsPerStrip - 1);
+                    RenderSpinChromaRows(
+                        (byte*)srcUAddr, (byte*)srcVAddr, (byte*)dstUAddr, (byte*)dstVAddr, (byte*)chromaLutAddr,
+                        dstCw, dstCh, cMinX, cMaxX, rowStart, rowEnd, cHom,
+                        drawBorder, borderU, oneMinusBorderU, borderV, oneMinusBorderV);
+                });
+            }
+        }
+    }
 
-                    den += cHom.Dx;
-                    numU += cHom.Ux;
-                    numV += cHom.Vx;
+    private static unsafe void RenderSpinLumaRows(
+        byte* srcY,
+        byte* dstY,
+        byte* shadeLut,
+        int dstW,
+        int dstH,
+        int minX,
+        int maxX,
+        int rowStart,
+        int rowEnd,
+        PlaneHomography yHom,
+        bool drawBorder,
+        float borderU,
+        float oneMinusBorderU,
+        float borderV,
+        float oneMinusBorderV,
+        byte borderY)
+    {
+        float fDstW = dstW;
+        float fDstH = dstH;
+        int maxSx = dstW - 1;
+        int maxSy = dstH - 1;
+
+        for (int dy = rowStart; dy <= rowEnd; dy++)
+        {
+            float fy = dy;
+            float fxMin = minX;
+            float den = yHom.Dx * fxMin + yHom.Dy * fy + yHom.D0;
+            float numU = yHom.Ux * fxMin + yHom.Uy * fy + yHom.U0;
+            float numV = yHom.Vx * fxMin + yHom.Vy * fy + yHom.V0;
+            byte* dstRow = dstY + dy * dstW;
+
+            for (int dx = minX; dx <= maxX; dx++)
+            {
+                if (den > 1e-6f && numU >= 0.0f && numU < den && numV >= 0.0f && numV < den)
+                {
+                    float invDen = 1.0f / den;
+                    float u = numU * invDen;
+                    float v = numV * invDen;
+                    if (drawBorder && (u < borderU || u > oneMinusBorderU || v < borderV || v > oneMinusBorderV))
+                    {
+                        dstRow[dx] = borderY;
+                    }
+                    else
+                    {
+                        int sx = (int)(u * fDstW);
+                        int sy = (int)(v * fDstH);
+                        if (sx > maxSx) sx = maxSx;
+                        if (sy > maxSy) sy = maxSy;
+                        dstRow[dx] = shadeLut[srcY[sy * dstW + sx]];
+                    }
                 }
+
+                den += yHom.Dx;
+                numU += yHom.Ux;
+                numV += yHom.Vx;
+            }
+        }
+    }
+
+    private static unsafe void RenderSpinChromaRows(
+        byte* srcU,
+        byte* srcV,
+        byte* dstU,
+        byte* dstV,
+        byte* chromaShadeLut,
+        int dstCw,
+        int dstCh,
+        int cMinX,
+        int cMaxX,
+        int rowStart,
+        int rowEnd,
+        PlaneHomography cHom,
+        bool drawBorder,
+        float borderU,
+        float oneMinusBorderU,
+        float borderV,
+        float oneMinusBorderV)
+    {
+        float fDstCw = dstCw;
+        float fDstCh = dstCh;
+        int maxCx = dstCw - 1;
+        int maxCy = dstCh - 1;
+
+        for (int dy = rowStart; dy <= rowEnd; dy++)
+        {
+            float fy = dy;
+            float fxMin = cMinX;
+            float den = cHom.Dx * fxMin + cHom.Dy * fy + cHom.D0;
+            float numU = cHom.Ux * fxMin + cHom.Uy * fy + cHom.U0;
+            float numV = cHom.Vx * fxMin + cHom.Vy * fy + cHom.V0;
+            byte* dstURow = dstU + dy * dstCw;
+            byte* dstVRow = dstV + dy * dstCw;
+
+            for (int dx = cMinX; dx <= cMaxX; dx++)
+            {
+                if (den > 1e-6f && numU >= 0.0f && numU < den && numV >= 0.0f && numV < den)
+                {
+                    float invDen = 1.0f / den;
+                    float u = numU * invDen;
+                    float v = numV * invDen;
+                    if (!drawBorder || (u >= borderU && u <= oneMinusBorderU && v >= borderV && v <= oneMinusBorderV))
+                    {
+                        int sx = (int)(u * fDstCw);
+                        int sy = (int)(v * fDstCh);
+                        if (sx > maxCx) sx = maxCx;
+                        if (sy > maxCy) sy = maxCy;
+                        int srcIdx = sy * dstCw + sx;
+                        dstURow[dx] = chromaShadeLut[srcU[srcIdx]];
+                        dstVRow[dx] = chromaShadeLut[srcV[srcIdx]];
+                    }
+                }
+
+                den += cHom.Dx;
+                numU += cHom.Ux;
+                numV += cHom.Vx;
             }
         }
     }

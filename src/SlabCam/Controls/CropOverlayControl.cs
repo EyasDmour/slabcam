@@ -57,6 +57,19 @@ public sealed class CropOverlayControl : Control
             CropActiveProperty, AccentBrushProperty, AccentForegroundBrushProperty);
     }
 
+    private static readonly IBrush ScrimBrush = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
+    private static readonly Pen GuidePen = new(new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)), 1);
+    private static readonly Pen IdleBorderPen = new(new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)), 1.0);
+    private static readonly Cursor TopLeftCursor = new(StandardCursorType.TopLeftCorner);
+    private static readonly Cursor TopRightCursor = new(StandardCursorType.TopRightCorner);
+    private static readonly Cursor PanCursor = new(StandardCursorType.SizeAll);
+    private static readonly Cursor CrossCursor = new(StandardCursorType.Cross);
+
+    private IBrush? _cachedAccentBrush;
+    private Pen? _accentBorderPen;
+    private IBrush? _cachedAccentFgBrush;
+    private Pen? _handlePen;
+
     private DragMode _mode;
     private Point _pressPos;
     private bool _moved;
@@ -146,35 +159,41 @@ public sealed class CropOverlayControl : Control
 
         if (showMask)
         {
-            IBrush scrim = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0));
             if (by > cr.Y)
-                context.FillRectangle(scrim, new Rect(cr.X, cr.Y, cr.Width, by - cr.Y));
+                context.FillRectangle(ScrimBrush, new Rect(cr.X, cr.Y, cr.Width, by - cr.Y));
             if (box.Bottom < cr.Bottom)
-                context.FillRectangle(scrim, new Rect(cr.X, box.Bottom, cr.Width, cr.Bottom - box.Bottom));
+                context.FillRectangle(ScrimBrush, new Rect(cr.X, box.Bottom, cr.Width, cr.Bottom - box.Bottom));
             if (bx > cr.X)
-                context.FillRectangle(scrim, new Rect(cr.X, by, bx - cr.X, bh));
+                context.FillRectangle(ScrimBrush, new Rect(cr.X, by, bx - cr.X, bh));
             if (box.Right < cr.Right)
-                context.FillRectangle(scrim, new Rect(box.Right, by, cr.Right - box.Right, bh));
+                context.FillRectangle(ScrimBrush, new Rect(box.Right, by, cr.Right - box.Right, bh));
 
             // Rule-of-thirds guides
-            var guidePen = new Pen(new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xFF, 0xFF)), 1);
             for (int i = 1; i <= 2; i++)
             {
                 double gx = bx + bw * i / 3.0;
                 double gy = by + bh * i / 3.0;
-                context.DrawLine(guidePen, new Point(gx, by), new Point(gx, box.Bottom));
-                context.DrawLine(guidePen, new Point(bx, gy), new Point(box.Right, gy));
+                context.DrawLine(GuidePen, new Point(gx, by), new Point(gx, box.Bottom));
+                context.DrawLine(GuidePen, new Point(bx, gy), new Point(box.Right, gy));
             }
         }
 
-        var borderPen = new Pen(
-            showMask ? accent : new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF)),
-            showMask ? 2.0 : 1.0);
-        context.DrawRectangle(null, borderPen, box);
-
         if (showMask)
         {
-            var handlePen = new Pen(accentFg, 1.0);
+            if (!ReferenceEquals(_cachedAccentBrush, accent) || _accentBorderPen is null)
+            {
+                _cachedAccentBrush = accent;
+                _accentBorderPen = new Pen(accent, 2.0);
+            }
+
+            if (!ReferenceEquals(_cachedAccentFgBrush, accentFg) || _handlePen is null)
+            {
+                _cachedAccentFgBrush = accentFg;
+                _handlePen = new Pen(accentFg, 1.0);
+            }
+
+            context.DrawRectangle(null, _accentBorderPen, box);
+
             Span<Point> corners =
             [
                 box.TopLeft,
@@ -185,8 +204,12 @@ public sealed class CropOverlayControl : Control
             foreach (Point corner in corners)
             {
                 var r = new Rect(corner.X - 5, corner.Y - 5, 10, 10);
-                context.DrawRectangle(accent, handlePen, r, 2, 2);
+                context.DrawRectangle(accent, _handlePen, r, 2, 2);
             }
+        }
+        else
+        {
+            context.DrawRectangle(null, IdleBorderPen, box);
         }
     }
 
@@ -239,13 +262,15 @@ public sealed class CropOverlayControl : Control
         Point pt = e.GetPosition(this);
         if (_mode == DragMode.None)
         {
-            Cursor = HitTestMode(pt, cr) switch
+            Cursor nextCursor = HitTestMode(pt, cr) switch
             {
-                DragMode.HandleTopLeft or DragMode.HandleBottomRight => new Cursor(StandardCursorType.TopLeftCorner),
-                DragMode.HandleTopRight or DragMode.HandleBottomLeft => new Cursor(StandardCursorType.TopRightCorner),
-                DragMode.Pan => new Cursor(StandardCursorType.SizeAll),
-                _ => new Cursor(StandardCursorType.Cross),
+                DragMode.HandleTopLeft or DragMode.HandleBottomRight => TopLeftCursor,
+                DragMode.HandleTopRight or DragMode.HandleBottomLeft => TopRightCursor,
+                DragMode.Pan => PanCursor,
+                _ => CrossCursor,
             };
+            if (!ReferenceEquals(Cursor, nextCursor))
+                Cursor = nextCursor;
             return;
         }
 
