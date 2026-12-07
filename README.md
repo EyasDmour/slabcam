@@ -50,7 +50,7 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 
 ## Build from Source
 
-- **.NET 10 SDK**
+- **.NET 11 SDK**
 - Runtime tools on `PATH` when running `dotnet run` directly (or bundled automatically in `tools/` by `./bin/build-linux` and `./bin/build-windows`): `adb`, `scrcpy`, `ffmpeg`
 - **Linux:** `v4l2loopback` kernel module
 - **Windows:** Windows 11 (Build 22000+) — `src/SlabCam/VirtualCam/` builds the pure-C# NativeAOT Media Foundation COM source DLL (`SlabCam.VirtualCam.dll`) via `-p:SlabCamTarget=VirtualCam`

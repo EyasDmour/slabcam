@@ -69,20 +69,20 @@ public static class ObamifyAssets
         Assembly asm = typeof(ObamifyAssets).Assembly;
         string? resourceName = asm.GetManifestResourceNames()
             .FirstOrDefault(static n =>
-                n.EndsWith("obama256.dat.gz", StringComparison.OrdinalIgnoreCase)
+                n.EndsWith("obama256.dat.zst", StringComparison.OrdinalIgnoreCase)
             );
         if (resourceName is null)
             throw new InvalidOperationException(
-                "Missing embedded Obamify target resource (obama256.dat.gz)."
+                "Missing embedded Obamify target resource (obama256.dat.zst)."
             );
 
         using Stream compressed = asm.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException(
                 $"Unable to open embedded resource '{resourceName}'."
             );
-        using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
-        using var ms = new MemoryStream();
-        gzip.CopyTo(ms);
+        using var zstd = new ZstandardStream(compressed, CompressionMode.Decompress);
+        using var ms = new MemoryStream(6 + BaseSize * BaseSize * 4);
+        zstd.CopyTo(ms);
         byte[] raw = ms.ToArray();
 
         if (raw.Length < 6 || !raw.AsSpan(0, 4).SequenceEqual("OBM1"u8))

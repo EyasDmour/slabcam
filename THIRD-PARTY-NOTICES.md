@@ -6,7 +6,7 @@
 - **Copyright:** Copyright (c) 2025 Spu7Nix
 - **License:** MIT License
 
-SlabCam's **Obamify** video effect (`src/SlabCam/Effects/Obamify*.cs` and `src/SlabCam/Assets/obama256.dat.gz`) adapts the genetic pixel-swapper heuristic, facial importance weight map (`weights256.png`), and fluid particle morph simulation (`morph_sim.rs`) from **Spu7Nix/obamify**.
+SlabCam's **Obamify** video effect (`src/SlabCam/Effects/Obamify*.cs` and `src/SlabCam/Assets/obama256.dat.zst`) adapts the genetic pixel-swapper heuristic, facial importance weight map (`weights256.png`), and fluid particle morph simulation (`morph_sim.rs`) from **Spu7Nix/obamify**.
 
 Note on the target portrait image: the reference Barack Obama portrait (`target256.png`) is the official White House photograph by Pete Souza, which as a work of the U.S. federal government is in the public domain. The derived facial importance weight map and morphing algorithms from `Spu7Nix/obamify` are used under the MIT License reproduced verbatim below:
 
