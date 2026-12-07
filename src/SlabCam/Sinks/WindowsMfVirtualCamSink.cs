@@ -63,7 +63,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         if (!WindowsVirtualCamInstaller.IsWindows11OrGreater())
         {
             error = WindowsVirtualCamInstaller.UnsupportedOsMessage;
-            DiagLog.Warn("MfSink", error);
             return false;
         }
 
@@ -71,7 +70,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         {
             error =
                 "SlabCam Virtual Camera is not registered yet. Re-run the installer or click Start to register it.";
-            DiagLog.Warn("MfSink", error);
             return false;
         }
 
@@ -79,17 +77,12 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         {
             if (s_virtualCameraPtr != 0)
             {
-                DiagLog.Info(
-                    "MfSink",
-                    $"Reusing active IMFVirtualCamera ptr=0x{s_virtualCameraPtr:X}"
-                );
                 return true;
             }
 
             if (!s_mfStarted)
             {
                 int hrStartup = MFStartup(MfVersion, 0);
-                DiagLog.Info("MfSink", $"MFStartup(0x{MfVersion:X8}) -> hr=0x{hrStartup:X8}");
                 if (hrStartup < 0)
                 {
                     error = $"MFStartup failed (0x{hrStartup:X8}).";
@@ -111,13 +104,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
                 out nint vcam
             );
             double createMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-            DiagLog.Info(
-                "MfSink",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"MFCreateVirtualCamera(name={VirtualCamProtocol.FriendlyName}, clsid={sourceClsid}) -> hr=0x{hrCreate:X8} ptr=0x{vcam:X} ({createMs:F1}ms)"
-                )
-            );
 
             if (hrCreate < 0 || vcam == 0)
             {
@@ -129,22 +115,12 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
             long tStart = Stopwatch.GetTimestamp();
             int hrStart = InvokeStart(vcam);
             double startMs = Stopwatch.GetElapsedTime(tStart).TotalMilliseconds;
-            DiagLog.Info(
-                "MfSink",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"IMFVirtualCamera.Start(null) -> hr=0x{hrStart:X8} ({startMs:F1}ms)"
-                )
-            );
 
             if (hrStart < 0)
             {
                 int hrRem = InvokeRemove(vcam);
                 uint refs = InvokeRelease(vcam);
-                DiagLog.Error(
-                    "MfSink",
-                    $"Start failed; cleanup Remove=0x{hrRem:X8} Release={refs}"
-                );
+
                 error =
                     hrStart == unchecked((int)0x80070005)
                         ? "MFVirtualCamera.Start returned E_ACCESSDENIED (0x80070005). Check Windows Camera privacy settings and re-register SlabCam Virtual Camera."
@@ -176,17 +152,12 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
                 s_virtualCameraPtr = 0;
                 int hrRemove = InvokeRemove(ptr);
                 uint refs = InvokeRelease(ptr);
-                DiagLog.Info(
-                    "MfSink",
-                    $"ShutdownVirtualCamera Remove=0x{hrRemove:X8} Release={refs}"
-                );
             }
 
             if (s_mfStarted)
             {
                 s_mfStarted = false;
                 int hrSd = MFShutdown();
-                DiagLog.Info("MfSink", $"MFShutdown -> hr=0x{hrSd:X8}");
             }
         }
     }
@@ -195,13 +166,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
     {
         Close();
         error = null;
-        DiagLog.Info(
-            "MfSink",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Open(device={devicePath}, {width}x{height} @{fps:F1}fps)"
-            )
-        );
 
         if (
             width <= 0
@@ -215,7 +179,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         {
             error =
                 $"Invalid video dimensions: {width}x{height} (max {VirtualCamProtocol.MaxFrameWidth}x{VirtualCamProtocol.MaxFrameHeight})";
-            DiagLog.Error("MfSink", error);
             return false;
         }
 
@@ -250,17 +213,12 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
                 MemoryMappedFileAccess.ReadWrite
             );
             _accessor.SafeMemoryMappedViewHandle.AcquirePointer(ref _basePtr);
-            DiagLog.Info(
-                "MfSink",
-                $"Mapped {VirtualCamProtocol.SharedFramePath} ({VirtualCamProtocol.TotalMappingBytes} bytes)"
-            );
         }
         catch (Exception ex)
         {
             Close();
             error =
                 $"Failed to open SlabCam shared frame buffer ({VirtualCamProtocol.SharedFramePath}): {ex.Message}";
-            DiagLog.Error("MfSink", error, ex);
             return false;
         }
 
@@ -292,10 +250,7 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         DevicePath = string.IsNullOrEmpty(devicePath)
             ? VirtualCamProtocol.FriendlyName
             : devicePath;
-        DiagLog.Info(
-            "MfSink",
-            $"Open ready: startSeq={_frameSeq} dims={_width}x{_height} fps={effectiveFps}"
-        );
+
         return true;
     }
 
@@ -310,14 +265,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
             double gapMs = Stopwatch.GetElapsedTime(_lastWriteTick, nowTick).TotalMilliseconds;
             if (gapMs > _statsMaxGapMs)
                 _statsMaxGapMs = gapMs;
-            if (gapMs > 120.0)
-                DiagLog.Warn(
-                    "MfSink",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Large producer frame gap: {gapMs:F1}ms at seq={_frameSeq}"
-                    )
-                );
         }
         _lastWriteTick = nowTick;
 
@@ -332,10 +279,7 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         if (!ok)
         {
             _statsFailed++;
-            DiagLog.Warn(
-                "MfSink",
-                $"ConvertYuv420pToNv12 failed yuvLen={yuv420.Length} dims={_width}x{_height}"
-            );
+
             return false;
         }
 
@@ -347,15 +291,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         Volatile.Write(ref _header->HeartbeatUtcTicks, DateTime.UtcNow.Ticks);
         Volatile.Write(ref _header->State, VirtualCamProtocol.StateReady);
 
-        if (_sessionWritten <= 3)
-            DiagLog.Info(
-                "MfSink",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"WriteFrame #{_sessionWritten} seq={nextSeq} slot={slot} {_width}x{_height} conv={convMs:F2}ms"
-                )
-            );
-
         _statsWritten++;
         _statsConvertSumMs += convMs;
         if (convMs > _statsConvertMaxMs)
@@ -365,14 +300,7 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         if (elapsedSec >= 1.0)
         {
             double avgConv = _statsWritten > 0 ? _statsConvertSumMs / _statsWritten : 0;
-            DiagLog.Info(
-                "MfSink",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"STATS 1s: written={_statsWritten} ({_statsWritten / elapsedSec:F1}fps) failed={_statsFailed} "
-                        + $"avgConv={avgConv:F2}ms maxConv={_statsConvertMaxMs:F2}ms maxGap={_statsMaxGapMs:F1}ms seq={_frameSeq} {_width}x{_height}"
-                )
-            );
+
             _statsWindowTick = nowTick;
             _statsWritten = 0;
             _statsFailed = 0;
@@ -388,7 +316,6 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
     {
         if (_header != null)
         {
-            DiagLog.Info("MfSink", $"Close() sessionWritten={_sessionWritten} lastSeq={_frameSeq}");
             Volatile.Write(ref _header->State, VirtualCamProtocol.StateStopped);
             _header = null;
         }

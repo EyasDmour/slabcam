@@ -150,7 +150,6 @@ public sealed partial class V4l2VideoSink : IVideoSink
         {
             int err = Marshal.GetLastPInvokeError();
             error = $"Cannot open {devicePath}: errno {err}";
-            DiagLog.Error("V4l2Sink", error);
             return false;
         }
 
@@ -171,20 +170,13 @@ public sealed partial class V4l2VideoSink : IVideoSink
                 err == EBUSY
                     ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
                     : $"Failed to configure {devicePath} ({width}x{height}): errno {err}";
-            DiagLog.Error("V4l2Sink", error);
             return false;
         }
 
         _fd = fd;
         _writeFailureLogged = false;
         DevicePath = devicePath;
-        DiagLog.Info(
-            "V4l2Sink",
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Open({devicePath}, {width}x{height} @{fps:F1}fps) ok fd={fd}"
-            )
-        );
+
         return true;
     }
 
@@ -208,10 +200,6 @@ public sealed partial class V4l2VideoSink : IVideoSink
                     if (!_writeFailureLogged)
                     {
                         _writeFailureLogged = true;
-                        DiagLog.Error(
-                            "V4l2Sink",
-                            $"WriteFrame failed on {DevicePath}: errno {err} len={yuv420.Length}"
-                        );
                     }
                     return false;
                 }
@@ -226,7 +214,6 @@ public sealed partial class V4l2VideoSink : IVideoSink
     {
         if (_fd >= 0)
         {
-            DiagLog.Info("V4l2Sink", $"Close({DevicePath}) fd={_fd}");
             SysClose(_fd);
             _fd = -1;
         }

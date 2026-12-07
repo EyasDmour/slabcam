@@ -57,18 +57,17 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
     <Compile Include="VirtualCam/**/*.cs" />
     <Compile Include="Sinks/VirtualCamProtocol.cs" />
     <Compile Include="Sinks/VirtualCamFrameBlitter.cs" />
-    <Compile Include="Sinks/DiagLog.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">
-    <PackageReference Include="DirectNAot.Extensions" Version="1.7.1" />
+    <PackageReference Include="DirectNAot.Extensions" Version="1.8.0" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(SlabCamTarget)' == 'VirtualCam'">

@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using SlabCam.Controls;
@@ -28,15 +27,15 @@ public sealed class TargetCropDialog : Window
 
         // The whole dialog binds against the LocalizationService, exactly as x:DataType did.
         DataContext = loc;
-        this.Bind(TitleProperty, new Binding(nameof(LocalizationService.CropTargetTitle)));
+        Bind(TitleProperty, new Binding(nameof(LocalizationService.CropTargetTitle)));
         Icon = AppIcon.Load();
         Width = 560;
         Height = 560;
         MinWidth = 420;
         MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        this.Bind(BackgroundProperty, this.GetResourceObservable("ThemeBackgroundBrush"));
-        this.Bind(ForegroundProperty, this.GetResourceObservable("ThemeForegroundBrush"));
+        Bind(BackgroundProperty, this.GetResourceObservable("ThemeBackgroundBrush"));
+        Bind(ForegroundProperty, this.GetResourceObservable("ThemeForegroundBrush"));
 
         _cropControl = new SquareCropControl();
         _cropControl.Bind(

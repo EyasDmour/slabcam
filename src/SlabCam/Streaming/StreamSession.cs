@@ -262,10 +262,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                 await Task.Delay(result.RetryDelayMs, ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            DiagLog.Info("StreamSession", "RunAsync cancelled cleanly.");
-        }
         finally
         {
             _videoSink.Close();
@@ -329,10 +325,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                 && (allowReconnect || wasHealthy)
             )
             {
-                DiagLog.Warn(
-                    "StreamSession",
-                    $"Mid-stream camera eviction ({errTail}); auto-reconnecting in 1400ms..."
-                );
                 return new AttemptResult(true, 1400, wasHealthy);
             }
 
@@ -340,20 +332,13 @@ public sealed partial class StreamSession : IAsyncDisposable
             {
                 if (hasPriorReconnect && allowReconnect)
                 {
-                    DiagLog.Warn(
-                        "StreamSession",
-                        $"Camera still busy during reconnect ({errTail}); retrying in 1200ms..."
-                    );
                     return new AttemptResult(true, 1200, false);
                 }
 
                 if (allowStartupRetry)
                 {
                     int delayMs = attempt == 0 ? 700 : 1500;
-                    DiagLog.Warn(
-                        "StreamSession",
-                        $"Transient camera-busy startup failure ({errTail}); retrying in {delayMs}ms..."
-                    );
+
                     return new AttemptResult(true, delayMs, false);
                 }
             }
@@ -364,16 +349,11 @@ public sealed partial class StreamSession : IAsyncDisposable
                 && !IsTransientCameraBusyError(errTail)
             )
             {
-                DiagLog.Warn(
-                    "StreamSession",
-                    $"Startup failed with encoder hints ({config.VideoCodecOptions}): {errTail}; retrying once without them..."
-                );
                 return new AttemptResult(true, 500, false, DropCodecOptions: true);
             }
 
             string logLabel =
                 ex is EndOfStreamException ? "EndOfStreamException" : "RunAttempt exception";
-            DiagLog.Error("StreamSession", $"{logLabel} errTail={errTail}", ex);
             string uiMessage = !string.IsNullOrEmpty(errTail)
                 ? errTail
                 : (ex is EndOfStreamException ? "Phone camera stream disconnected." : ex.Message);
@@ -402,13 +382,6 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             _adbBin = adbBin;
             _activeSerial = config.Serial;
-            DiagLog.Info(
-                "StreamSession",
-                $"RunAttempt[{attempt}] start serial={config.Serial} codec={VideoPresets.NormalizeVideoCodec(config.VideoCodec)} "
-                    + $"camId={config.CameraId} facing={config.CameraFacing} ar={config.AspectRatio} preset={config.ResolutionPreset} "
-                    + $"fps={config.TargetFps} bitrate={config.BitrateBps} codecOpts={config.VideoCodecOptions ?? "<none>"} "
-                    + $"orient={config.CaptureOrientation} zoom={config.InitialZoom:F2} vdev={config.VirtualDevice}"
-            );
 
             long pushT0 = Stopwatch.GetTimestamp();
             var jarInfo = new FileInfo(serverJar);
@@ -419,13 +392,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                     ct
                 )
                 .ConfigureAwait(false);
-            DiagLog.Info(
-                "StreamSession",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"adb push ok ({jarInfo.Length} bytes) in {Stopwatch.GetElapsedTime(pushT0).TotalMilliseconds:F1}ms for {config.Serial}"
-                )
-            );
 
             int port = PickFreeLoopbackPort();
             string scid = $"{Random.Shared.Next() & 0x7FFFFFFF:x8}";
@@ -443,10 +409,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             List<string> serverArgs = BuildServerArgs(config, scid);
 
             ProcessStartInfo serverPsi = ToolPaths.CreateStartInfo(adbBin, serverArgs);
-            DiagLog.Info(
-                "StreamSession",
-                $"Launching scrcpy-server: {string.Join(' ', serverArgs)}"
-            );
+
             serverProc = Process.Start(serverPsi)
                 ?? throw new InvalidOperationException("Failed to start adb shell scrcpy-server.");
 
@@ -496,13 +459,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                 _controlChannel!,
                 attemptCt
             );
-            DiagLog.Info(
-                "StreamSession",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Video & control sockets connected on port {port} in {Stopwatch.GetElapsedTime(connectT0).TotalMilliseconds:F1}ms"
-                )
-            );
 
             string videoCodec = VideoPresets.NormalizeVideoCodec(config.VideoCodec);
             bool useIvf = VideoPresets.UsesIvfMuxing(videoCodec);
@@ -512,10 +468,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             byte[] headerBuf = new byte[12];
             await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
             uint receivedCodecId = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
-            DiagLog.Info(
-                "StreamSession",
-                $"Received codec header 0x{receivedCodecId:x8} (expected 0x{VideoPresets.ScrcpyCodecId(videoCodec):x8} for {videoCodec})"
-            );
+
             if (receivedCodecId != VideoPresets.ScrcpyCodecId(videoCodec))
                 throw new InvalidOperationException(
                     $"Unexpected scrcpy video codec header (0x{receivedCodecId:x8})."
@@ -544,10 +497,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 {
                     int w = (int)w1;
                     int h = (int)w2;
-                    DiagLog.Info(
-                        "StreamSession",
-                        $"Session resolution packet: {w}x{h} (prev={streamDims.Width}x{streamDims.Height} sinkOpen={_videoSink.IsOpen})"
-                    );
+
                     if (w <= 0 || h <= 0 || w > 8192 || h > 8192)
                         throw new InvalidOperationException(
                             $"Invalid camera session resolution: {w}x{h}"
@@ -647,16 +597,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                                 .TotalMilliseconds;
                             if (gap > pktMaxGapMs)
                                 pktMaxGapMs = gap;
-                            if (gap > 150.0)
-                            {
-                                DiagLog.Warn(
-                                    "StreamSession",
-                                    string.Create(
-                                        CultureInfo.InvariantCulture,
-                                        $"Large packet gap: {gap:F1}ms size={pktSize}"
-                                    )
-                                );
-                            }
+                            if (gap > 150.0) { }
                         }
                         lastPktTick = nowPkt;
                         pktCount++;
@@ -669,13 +610,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                         if (bwElapsedSec >= 1.0)
                         {
                             double mbps = (bwBytes * 8.0) / (bwElapsedSec * 1_000_000.0);
-                            DiagLog.Info(
-                                "StreamSession",
-                                string.Create(
-                                    CultureInfo.InvariantCulture,
-                                    $"In 1s: pkts={pktCount} ({pktCount / bwElapsedSec:F1}/s) {mbps:F2} Mbps maxPkt={pktMaxSize}B maxGap={pktMaxGapMs:F1}ms"
-                                )
-                            );
+
                             bwBytes = 0;
                             pktCount = 0;
                             pktMaxSize = 0;
@@ -727,10 +662,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                         }
                         else if (ffmpegProc is { HasExited: true })
                         {
-                            DiagLog.Error(
-                                "StreamSession",
-                                $"ffmpeg decoder exited unexpectedly with code {ffmpegProc.ExitCode}"
-                            );
                             throw new InvalidOperationException(
                                 $"ffmpeg decoder exited unexpectedly (code {ffmpegProc.ExitCode})."
                             );
@@ -750,7 +681,6 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            DiagLog.Info("StreamSession", "RunAttempt cancelled cleanly.");
             return new AttemptResult(false, 0, false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -759,7 +689,6 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         finally
         {
-            DiagLog.Info("StreamSession", $"RunAttempt[{attempt}] finally teardown...");
             await attemptCts.CancelAsync().ConfigureAwait(false);
             _pipeline.ResetAll();
             controlClient?.Dispose();
@@ -862,10 +791,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                     .ConfigureAwait(false);
                 if (read <= 0)
                 {
-                    DiagLog.Warn(
-                        "StreamSession",
-                        $"ffmpeg stdout EOF (buffered={buffered} frameBytes={frameBytes})"
-                    );
                     break;
                 }
 
@@ -904,13 +829,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (fpsElapsedSec >= 1.0)
                 {
                     double fps = fpsFrames / fpsElapsedSec;
-                    DiagLog.Info(
-                        "StreamSession",
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"Decode 1s: frames={fpsFrames} ({fps:F1}fps) burstDropped={burstDropped} sinkFails={sinkFails} dims={dims.Width}x{dims.Height}"
-                        )
-                    );
+
                     fpsFrames = 0;
                     burstDropped = 0;
                     sinkFails = 0;
@@ -1272,7 +1191,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                 string trimmed = line.Trim();
                 if (trimmed.Length > 0)
                 {
-                    DiagLog.Info(treatAllLinesAsError ? "scrcpy-err" : "scrcpy-out", trimmed);
                     if (
                         treatAllLinesAsError
                         || trimmed.Contains("ERROR:", StringComparison.Ordinal)
@@ -1312,7 +1230,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                 string trimmed = line.Trim();
                 if (trimmed.Length > 0)
                 {
-                    DiagLog.Warn("ffmpeg-err", trimmed);
                     onErrorLine(trimmed);
                 }
             }
@@ -1553,21 +1470,9 @@ public sealed partial class StreamSession : IAsyncDisposable
                 long waitStart = Stopwatch.GetTimestamp();
                 if (proc.WaitForExit(gracefulWaitMs))
                 {
-                    DiagLog.Info(
-                        "StreamSession",
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"scrcpy-server exited gracefully in {Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds:F0}ms (code={proc.ExitCode})"
-                        )
-                    );
                     proc.Dispose();
                     return;
                 }
-
-                DiagLog.Warn(
-                    "StreamSession",
-                    $"scrcpy-server did not exit within {gracefulWaitMs}ms; forcing process tree kill."
-                );
             }
             else
             {

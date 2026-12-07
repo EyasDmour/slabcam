@@ -138,9 +138,9 @@ public sealed class MainWindow : Window
             Padding = new Thickness(10, 8),
             Child = row,
         };
-        banner.Bind(Border.IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasError)));
-        banner.Bind(Border.BackgroundProperty, this.GetResourceObservable("ThemeRedBrush"));
-        banner.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
+        banner.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasError)));
+        banner.Bind(BackgroundProperty, this.GetResourceObservable("ThemeRedBrush"));
+        banner.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
         return banner;
     }
 
@@ -152,8 +152,8 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(1),
             ClipToBounds = true,
         };
-        frame.Bind(Border.BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
-        frame.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
+        frame.Bind(BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
+        frame.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
 
         var layer = new Grid();
         layer.Children.Add(_viewfinder);
@@ -258,13 +258,10 @@ public sealed class MainWindow : Window
             Padding = new Thickness(9, 5),
         };
         pill.Bind(
-            Border.IsVisibleProperty,
+            IsVisibleProperty,
             new Binding(nameof(MainWindowViewModel.IsStreamingOrStarting))
         );
-        pill.Bind(
-            Border.CornerRadiusProperty,
-            this.GetResourceObservable("ThemeBadgeCornerRadius")
-        );
+        pill.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeBadgeCornerRadius"));
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
 
@@ -315,7 +312,7 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         dot.Bind(IsVisibleProperty, new Binding(visiblePath));
-        dot.Bind(Border.BackgroundProperty, this.GetResourceObservable(resourceKey));
+        dot.Bind(BackgroundProperty, this.GetResourceObservable(resourceKey));
         return dot;
     }
 
@@ -477,9 +474,9 @@ public sealed class MainWindow : Window
         };
 
         var sidebar = new Border { BorderThickness = new Thickness(1), Child = scroll };
-        sidebar.Bind(Border.BackgroundProperty, this.GetResourceObservable("ThemeSurfaceBrush"));
-        sidebar.Bind(Border.BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
-        sidebar.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
+        sidebar.Bind(BackgroundProperty, this.GetResourceObservable("ThemeSurfaceBrush"));
+        sidebar.Bind(BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
+        sidebar.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
         return sidebar;
     }
 
@@ -557,11 +554,8 @@ public sealed class MainWindow : Window
             Padding = new Thickness(6, 2),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        badge.Bind(Border.BackgroundProperty, this.GetResourceObservable("ThemeAccentBrush"));
-        badge.Bind(
-            Border.CornerRadiusProperty,
-            this.GetResourceObservable("ThemeBadgeCornerRadius")
-        );
+        badge.Bind(BackgroundProperty, this.GetResourceObservable("ThemeAccentBrush"));
+        badge.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeBadgeCornerRadius"));
 
         var badgeText = new TextBlock { FontSize = 10, FontWeight = FontWeight.Bold };
         badgeText.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.Instant)));
@@ -944,9 +938,9 @@ public sealed class MainWindow : Window
             Child = cardStack,
         };
         card.PointerPressed += OnHelpCardPressed;
-        card.Bind(Border.BackgroundProperty, this.GetResourceObservable("ThemeBackgroundBrush"));
-        card.Bind(Border.BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
-        card.Bind(Border.CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
+        card.Bind(BackgroundProperty, this.GetResourceObservable("ThemeBackgroundBrush"));
+        card.Bind(BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
+        card.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
 
         backdrop.Child = card;
         return backdrop;
@@ -1038,7 +1032,7 @@ public sealed class MainWindow : Window
     private Border Divider(Thickness? margin = null)
     {
         var line = new Border { Height = 1, Margin = margin ?? new Thickness(0, 2) };
-        line.Bind(Border.BackgroundProperty, this.GetResourceObservable("ThemeSelectionBrush"));
+        line.Bind(BackgroundProperty, this.GetResourceObservable("ThemeSelectionBrush"));
         return line;
     }
 

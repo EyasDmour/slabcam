@@ -514,7 +514,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsStarting = false;
             ErrorText = err ?? "Failed to prepare virtual camera device.";
-            DiagLog.Error("ViewModel", $"EnsureVirtualDeviceAsync failed: {ErrorText}");
             return;
         }
 
@@ -548,20 +547,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps)
         );
 
-        DiagLog.Info(
-            "ViewModel",
-            $"StartStreamAsync serial={serial} preset={ResolutionPreset} ar={AspectRatio} fps={TargetFps} bitrateMbps={mbps} "
-                + $"codec={VideoCodec} priority={VideoPresets.ResolvePriority(TargetFps, BitrateMbps)} portrait={Portrait} cam={config.CameraId}"
-        );
         _session.Start(config);
     }
 
     public async Task StopStreamAsync()
     {
-        DiagLog.Info(
-            "ViewModel",
-            $"StopStreamAsync isRunning={_session.IsRunning} pendingRestart={_pendingRestart}"
-        );
         CancelRestartDebounce();
         if (_session.IsRunning)
             await _session.StopAsync();
@@ -585,10 +575,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             string? prevSerial = SelectedDevice?.Serial;
-            DiagLog.Info(
-                "ViewModel",
-                $"RefreshDevicesAsync start prevSelected={prevSerial ?? "<none>"} prevCam={SelectedCamera?.Id ?? "<none>"}"
-            );
+
             IReadOnlyList<DeviceInfo> list = await _discovery.ListDevicesAsync(ct);
 
             DeviceInfo? matchedCurrent = null;
@@ -1056,7 +1043,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!IsStreamingOrStarting)
             return;
 
-        DiagLog.Info("ViewModel", $"ScheduleRestartIfStreaming caller={caller ?? "<unknown>"}");
         CancelRestartDebounce();
         var cts = new CancellationTokenSource();
         _restartDebounceCts = cts;
@@ -1081,7 +1067,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionStarted(FrameDimensions dims) =>
         _dispatch(() =>
         {
-            DiagLog.Info("ViewModel", $"OnSessionStarted dims={dims.Width}x{dims.Height}");
             IsStarting = false;
             IsStreaming = true;
             StreamWidth = dims.Width;
@@ -1091,7 +1076,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionStopped() =>
         _dispatch(async () =>
         {
-            DiagLog.Info("ViewModel", $"OnSessionStopped pendingRestart={_pendingRestart}");
             IsStarting = false;
             IsStreaming = false;
             StreamWidth = 0;
@@ -1113,7 +1097,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionError(string message) =>
         _dispatch(() =>
         {
-            DiagLog.Error("ViewModel", $"OnSessionError: {message}");
             _pendingRestart = false;
             ErrorText = message;
         });

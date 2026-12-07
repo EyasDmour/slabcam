@@ -179,11 +179,6 @@ internal sealed unsafe class SharedFrameReader : IDisposable
                     CopyRetries: attempt
                 );
             }
-
-            DiagLog.Warn(
-                "SharedFrameReader",
-                $"Slot overwritten mid-copy attempt={attempt + 1} seqBefore={seqBefore} seqAfter={seqAfter}"
-            );
         }
 
         return new FrameReadResult(
@@ -260,10 +255,7 @@ internal sealed unsafe class SharedFrameReader : IDisposable
             _basePtr = ptr;
             _lastOpenStatus = FrameReadStatus.Ok;
             _lastOpenDetail = null;
-            DiagLog.Info(
-                "SharedFrameReader",
-                $"Mapped shared frame buffer: {_path} ({VirtualCamProtocol.TotalMappingBytes} bytes)"
-            );
+
             return true;
         }
         catch (Exception ex)
@@ -278,7 +270,6 @@ internal sealed unsafe class SharedFrameReader : IDisposable
     {
         if (_lastOpenStatus != status || _lastOpenDetail != detail)
         {
-            DiagLog.Warn("SharedFrameReader", $"EnsureMapped failed status={status} {detail}");
             _lastOpenStatus = status;
             _lastOpenDetail = detail;
         }
@@ -302,7 +293,6 @@ internal sealed unsafe class SharedFrameReader : IDisposable
 
     public void Dispose()
     {
-        DiagLog.Info("SharedFrameReader", "Dispose()");
         CloseMapping();
     }
 }

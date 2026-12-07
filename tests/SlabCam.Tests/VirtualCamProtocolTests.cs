@@ -54,37 +54,6 @@ public sealed class VirtualCamProtocolTests
     }
 
     [Fact]
-    public void DiagLogWritesFormattedLinesToOverrideDirectory()
-    {
-        string tempDir = Path.Combine(
-            Path.GetTempPath(),
-            "slabcam-diag-test-" + Guid.NewGuid().ToString("N")
-        );
-        try
-        {
-            DiagLog.Initialize("test", tempDir);
-            DiagLog.Info("UnitTest", "hello-mf-diagnostics");
-            Assert.True(File.Exists(DiagLog.LogFilePath));
-
-            using var fs = new FileStream(
-                DiagLog.LogFilePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete
-            );
-            using var sr = new StreamReader(fs);
-            string content = sr.ReadToEnd();
-            Assert.Contains("[UnitTest] hello-mf-diagnostics", content, StringComparison.Ordinal);
-        }
-        finally
-        {
-            DiagLog.ResetForTests();
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, recursive: true);
-        }
-    }
-
-    [Fact]
     public unsafe void ConvertYuv420pToNv12InterleavesChromaCorrectly()
     {
         const int w = 4;

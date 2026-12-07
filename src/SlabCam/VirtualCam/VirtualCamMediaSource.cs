@@ -22,7 +22,6 @@ public sealed partial class VirtualCamMediaSource
     public VirtualCamMediaSource()
         : base(nameof(VirtualCamMediaSource))
     {
-        DiagLog.Info("MediaSource", "ctor() initializing...");
         _streams = [new VirtualCamMediaStream(this, 0)];
 
         // Advertise both standard (<=30 fps) and high-frame-rate (>=60 fps) sensor profiles so
@@ -68,7 +67,6 @@ public sealed partial class VirtualCamMediaSource
         _presentationDescriptor = new ComObject<IMFPresentationDescriptor>(pdObj);
 
         _queue = RawMfCom.CreateEventQueue();
-        DiagLog.Info("MediaSource", $"ctor() ready streams={_streams.Length}");
     }
 
     private int GetStreamIndexById(uint id)
@@ -87,12 +85,9 @@ public sealed partial class VirtualCamMediaSource
         {
             if (_queue is null)
             {
-                DiagLog.Warn("MediaSource", "BeginGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
             HRESULT hr = _queue.Object.BeginGetEvent(pCallback, punkState);
-            if (hr.IsError)
-                DiagLog.Warn("MediaSource", $"BeginGetEvent -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
@@ -104,12 +99,9 @@ public sealed partial class VirtualCamMediaSource
             if (_queue is null)
             {
                 ppEvent = 0;
-                DiagLog.Warn("MediaSource", "EndGetEvent -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
             HRESULT hr = _queue.Object.EndGetEvent(pResult, out ppEvent);
-            if (hr.IsError)
-                DiagLog.Warn("MediaSource", $"EndGetEvent -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
@@ -125,13 +117,10 @@ public sealed partial class VirtualCamMediaSource
         if (queue is null)
         {
             ppEvent = 0;
-            DiagLog.Warn("MediaSource", "GetEvent -> MF_E_SHUTDOWN");
             return Constants.MF_E_SHUTDOWN;
         }
 
         HRESULT hr = queue.Object.GetEvent((uint)dwFlags, out ppEvent);
-        if (hr.IsError)
-            DiagLog.Warn("MediaSource", $"GetEvent(flags={dwFlags}) -> hr=0x{hr.Value:X8}");
         return hr;
     }
 
@@ -141,12 +130,9 @@ public sealed partial class VirtualCamMediaSource
         {
             if (_queue is null)
             {
-                DiagLog.Warn("MediaSource", $"QueueEvent(type={met}) -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
             HRESULT hr = _queue.Object.QueueEventParamVar(met, guidExtendedType, hrStatus, pvValue);
-            if (hr.IsError)
-                DiagLog.Warn("MediaSource", $"QueueEvent(type={met}) -> hr=0x{hr.Value:X8}");
             return hr;
         }
     }
@@ -159,14 +145,12 @@ public sealed partial class VirtualCamMediaSource
             if (_presentationDescriptor is null)
             {
                 ppPresentationDescriptor = 0;
-                DiagLog.Warn("MediaSource", "CreatePresentationDescriptor -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
             HRESULT hr = _presentationDescriptor.Object.Clone(out var clonedObj);
             if (hr.IsError)
             {
                 ppPresentationDescriptor = 0;
-                DiagLog.Warn("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
                 return hr;
             }
             using var cloned = new ComObject<IMFPresentationDescriptor>(clonedObj);
@@ -174,7 +158,6 @@ public sealed partial class VirtualCamMediaSource
                 DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFPresentationDescriptor>(
                     cloned
                 );
-            DiagLog.Info("MediaSource", $"CreatePresentationDescriptor -> hr=0x{hr.Value:X8}");
             return ppPresentationDescriptor != 0 ? Constants.S_OK : Constants.E_NOINTERFACE;
         }
     }
@@ -187,18 +170,15 @@ public sealed partial class VirtualCamMediaSource
 
     public HRESULT Pause()
     {
-        DiagLog.Info("MediaSource", "Pause() -> MF_E_INVALID_STATE_TRANSITION");
         return Constants.MF_E_INVALID_STATE_TRANSITION;
     }
 
     public HRESULT Shutdown()
     {
-        DiagLog.Info("MediaSource", "Shutdown()");
         lock (_lock)
         {
             if (_queue is null)
             {
-                DiagLog.Warn("MediaSource", "Shutdown() already shut down -> MF_E_SHUTDOWN");
                 return Constants.MF_E_SHUTDOWN;
             }
 
@@ -219,19 +199,11 @@ public sealed partial class VirtualCamMediaSource
         nint pvarStartPosition
     )
     {
-        DiagLog.Info(
-            "MediaSource",
-            $"Start(pd=0x{pPresentationDescriptor:X} guidTimeFormat=0x{pguidTimeFormat:X} startPos=0x{pvarStartPosition:X})"
-        );
         if (pPresentationDescriptor == 0)
             return Constants.E_POINTER;
 
         if (pguidTimeFormat != 0 && *(Guid*)pguidTimeFormat != Guid.Empty)
         {
-            DiagLog.Warn(
-                "MediaSource",
-                $"Start unsupported guidTimeFormat={*(Guid*)pguidTimeFormat:B}"
-            );
             return Constants.MF_E_UNSUPPORTED_TIME_FORMAT;
         }
 
@@ -249,7 +221,6 @@ public sealed partial class VirtualCamMediaSource
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
                 {
-                    DiagLog.Warn("MediaSource", "Start -> MF_E_SHUTDOWN");
                     return Constants.MF_E_SHUTDOWN;
                 }
 
@@ -258,10 +229,6 @@ public sealed partial class VirtualCamMediaSource
                     .ThrowOnError();
                 if (count != _streams.Length)
                 {
-                    DiagLog.Warn(
-                        "MediaSource",
-                        $"Start stream count mismatch got={count} expected={_streams.Length}"
-                    );
                     return Constants.E_INVALIDARG;
                 }
 
@@ -288,11 +255,6 @@ public sealed partial class VirtualCamMediaSource
                     using var _ = new ComObject<IMFStreamDescriptor>(thisDescObj);
                     _streams[index].GetStreamState(out MF_STREAM_STATE state).ThrowOnError();
 
-                    DiagLog.Info(
-                        "MediaSource",
-                        $"Start stream[{index}] id={id} selected={selected} wasSelected={wasSelected} state={state}"
-                    );
-
                     if (selected)
                     {
                         pd.Object.SelectStream((uint)index).ThrowOnError();
@@ -301,10 +263,6 @@ public sealed partial class VirtualCamMediaSource
                             ? MF_EVENT_TYPE.MEUpdatedStream
                             : MF_EVENT_TYPE.MENewStream;
 
-                        DiagLog.Info(
-                            "MediaSource",
-                            $"Start queueing {streamEvent} for stream[{index}]"
-                        );
                         DirectN.Extensions.Com.ComObject.WithComInstanceOfType<IRawMFMediaStream>(
                             _streams[index],
                             unk =>
@@ -328,10 +286,6 @@ public sealed partial class VirtualCamMediaSource
                     }
                     else if (wasSelected)
                     {
-                        DiagLog.Info(
-                            "MediaSource",
-                            $"Start deselecting & stopping stream[{index}]"
-                        );
                         pd.Object.DeselectStream((uint)index).ThrowOnError();
                         _streams[index].Stop(sendEvent: false).ThrowOnError();
                     }
@@ -347,20 +301,18 @@ public sealed partial class VirtualCamMediaSource
                         (nint)(&detached)
                     )
                     .ThrowOnError();
-                DiagLog.Info("MediaSource", "Start queued MESourceStarted -> S_OK");
+
                 return Constants.S_OK;
             }
         }
         catch (Exception ex)
         {
-            DiagLog.Error("MediaSource", "Start threw exception", ex);
             return ex.HResult;
         }
     }
 
     public unsafe HRESULT Stop()
     {
-        DiagLog.Info("MediaSource", "Stop()");
         try
         {
             lock (_lock)
@@ -369,7 +321,6 @@ public sealed partial class VirtualCamMediaSource
                 ComObject<IMFPresentationDescriptor>? pd = _presentationDescriptor;
                 if (queue is null || pd is null)
                 {
-                    DiagLog.Warn("MediaSource", "Stop -> MF_E_SHUTDOWN");
                     return Constants.MF_E_SHUTDOWN;
                 }
 
@@ -390,13 +341,11 @@ public sealed partial class VirtualCamMediaSource
                         (nint)(&detached)
                     )
                     .ThrowOnError();
-                DiagLog.Info("MediaSource", "Stop queued MESourceStopped -> S_OK");
                 return Constants.S_OK;
             }
         }
         catch (Exception ex)
         {
-            DiagLog.Error("MediaSource", "Stop threw exception", ex);
             return ex.HResult;
         }
     }
@@ -417,7 +366,6 @@ public sealed partial class VirtualCamMediaSource
             if (index < 0)
             {
                 ppAttributes = 0;
-                DiagLog.Warn("MediaSource", $"GetStreamAttributes({dwStreamIdentifier}) -> E_FAIL");
                 return Constants.E_FAIL;
             }
             ppAttributes = DirectN.Extensions.Com.ComObject.ToComInstanceOfType<IMFAttributes>(
@@ -431,10 +379,6 @@ public sealed partial class VirtualCamMediaSource
     // allocates CPU-lockable IMF2DBuffer2 surfaces and handles GPU upload automatically.
     public HRESULT SetD3DManager(nint pManager)
     {
-        DiagLog.Info(
-            "MediaSource",
-            $"SetD3DManager(manager=0x{pManager:X}) -> E_NOTIMPL (CPU IMF2DBuffer2 path)"
-        );
         return Constants.E_NOTIMPL;
     }
 
@@ -445,17 +389,10 @@ public sealed partial class VirtualCamMediaSource
             int index = GetStreamIndexById(dwOutputStreamID);
             if (index < 0)
             {
-                DiagLog.Warn(
-                    "MediaSource",
-                    $"SetDefaultAllocator(stream={dwOutputStreamID}) invalid stream -> E_FAIL"
-                );
                 return Constants.E_FAIL;
             }
             HRESULT hr = _streams[index].SetAllocator(pAllocator);
-            DiagLog.Info(
-                "MediaSource",
-                $"SetDefaultAllocator(stream={dwOutputStreamID}, allocator=0x{pAllocator:X}) -> hr=0x{hr.Value:X8}"
-            );
+
             return hr;
         }
     }
@@ -473,18 +410,12 @@ public sealed partial class VirtualCamMediaSource
             {
                 pdwInputStreamID = 0;
                 peUsage = 0;
-                DiagLog.Warn(
-                    "MediaSource",
-                    $"GetAllocatorUsage(stream={dwOutputStreamID}) -> E_FAIL"
-                );
+
                 return Constants.E_FAIL;
             }
             pdwInputStreamID = dwOutputStreamID;
             peUsage = VirtualCamMediaStream.GetAllocatorUsage();
-            DiagLog.Info(
-                "MediaSource",
-                $"GetAllocatorUsage(stream={dwOutputStreamID}) -> {peUsage}"
-            );
+
             return Constants.S_OK;
         }
     }
@@ -492,10 +423,6 @@ public sealed partial class VirtualCamMediaSource
     public HRESULT GetService(in Guid guidService, in Guid riid, out nint ppvObject)
     {
         ppvObject = 0;
-        LogUniqueKs(
-            $"GetService:{guidService:B}:{riid:B}",
-            $"GetService(service={guidService:B}, riid={riid:B}) -> MF_E_UNSUPPORTED_SERVICE"
-        );
         return Constants.MF_E_UNSUPPORTED_SERVICE;
     }
 
@@ -509,10 +436,6 @@ public sealed partial class VirtualCamMediaSource
     {
         BytesReturned = 0;
         var a = Property.Anonymous.Anonymous;
-        LogUniqueKs(
-            $"KsProp:{a.Set:B}:{a.Id}:{a.Flags}",
-            $"KsProperty set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND"
-        );
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
     }
 
@@ -526,10 +449,7 @@ public sealed partial class VirtualCamMediaSource
     {
         BytesReturned = 0;
         var a = Method.Anonymous.Anonymous;
-        LogUniqueKs(
-            $"KsMethod:{a.Set:B}:{a.Id}:{a.Flags}",
-            $"KsMethod set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND"
-        );
+
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
     }
 
@@ -543,22 +463,11 @@ public sealed partial class VirtualCamMediaSource
     {
         BytesReturned = 0;
         var a = Event.Anonymous.Anonymous;
-        LogUniqueKs(
-            $"KsEvent:{a.Set:B}:{a.Id}:{a.Flags}",
-            $"KsEvent set={a.Set:B} id={a.Id} flags=0x{a.Flags:X} dataLen={DataLength} -> ERROR_SET_NOT_FOUND"
-        );
         return HRESULT.FromWin32(WIN32_ERROR.ERROR_SET_NOT_FOUND);
-    }
-
-    private void LogUniqueKs(string key, string message)
-    {
-        if (_seenKsKeys.TryAdd(key, 1))
-            DiagLog.Info("MediaSource", message);
     }
 
     public void Dispose()
     {
-        DiagLog.Info("MediaSource", "Dispose()");
         foreach (VirtualCamMediaStream stream in _streams)
             stream.Dispose();
         DisposeAttributes();

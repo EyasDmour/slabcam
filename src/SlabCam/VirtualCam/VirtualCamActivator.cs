@@ -13,7 +13,6 @@ public sealed partial class VirtualCamActivator : MfAttributesBase, IMFActivate,
     public VirtualCamActivator()
         : base(nameof(VirtualCamActivator))
     {
-        DiagLog.Info("Activator", "ctor()");
         SetDefaultAttributes(Attributes.NativeObject);
     }
 
@@ -34,10 +33,6 @@ public sealed partial class VirtualCamActivator : MfAttributesBase, IMFActivate,
             ppv = 0;
             string clientInfo = TryDescribeClientPid();
             _ = Attributes.NativeObject.GetCount(out uint attrCount);
-            DiagLog.Info(
-                "Activator",
-                $"ActivateObject riid={riid:B} attrCount={attrCount} {clientInfo}"
-            );
 
             if (
                 riid == typeof(IRawMFMediaSourceEx).GUID
@@ -51,17 +46,14 @@ public sealed partial class VirtualCamActivator : MfAttributesBase, IMFActivate,
                 ppv = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(source, riid);
                 if (ppv != 0)
                 {
-                    DiagLog.Info("Activator", $"ActivateObject -> S_OK ppv=0x{ppv:X}");
                     return Constants.S_OK;
                 }
             }
 
-            DiagLog.Warn("Activator", $"ActivateObject -> E_NOINTERFACE riid={riid:B}");
             return Constants.E_NOINTERFACE;
         }
         catch (Exception ex)
         {
-            DiagLog.Error("Activator", $"ActivateObject threw exception riid={riid:B}", ex);
             ppv = 0;
             return ex.HResult;
         }
@@ -69,19 +61,16 @@ public sealed partial class VirtualCamActivator : MfAttributesBase, IMFActivate,
 
     public HRESULT DetachObject()
     {
-        DiagLog.Info("Activator", "DetachObject()");
         return Constants.S_OK;
     }
 
     public HRESULT ShutdownObject()
     {
-        DiagLog.Info("Activator", "ShutdownObject()");
         return Constants.S_OK;
     }
 
     public void Dispose()
     {
-        DiagLog.Info("Activator", "Dispose()");
         DisposeAttributes();
         GC.SuppressFinalize(this);
     }

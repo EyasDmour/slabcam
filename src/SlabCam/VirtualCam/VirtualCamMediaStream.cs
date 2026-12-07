@@ -114,10 +114,6 @@ public sealed partial class VirtualCamMediaStream
 
         _descriptor = new ComObject<IMFStreamDescriptor>(descriptor);
         mediaTypes.Dispose();
-        DiagLog.Info(
-            "MediaStream",
-            $"ctor(index={index}) advertised {profiles.Length} media types (default 1280x720@30 NV12)"
-        );
     }
 
     private static void SetRequiredStreamAttributes(IMFAttributes target, uint streamId)
@@ -209,10 +205,6 @@ public sealed partial class VirtualCamMediaStream
         {
             if (_queue is null || _allocator is null)
             {
-                DiagLog.Warn(
-                    "MediaStream",
-                    $"Start -> MF_E_SHUTDOWN (queue={_queue != null} allocator={_allocator != null})"
-                );
                 return Constants.MF_E_SHUTDOWN;
             }
 
@@ -253,10 +245,6 @@ public sealed partial class VirtualCamMediaStream
 
                 if (_mediaType is null)
                 {
-                    DiagLog.Error(
-                        "MediaStream",
-                        "Start called with no negotiated media type -> MF_E_NOT_INITIALIZED"
-                    );
                     return Constants.MF_E_NOT_INITIALIZED;
                 }
 
@@ -266,10 +254,6 @@ public sealed partial class VirtualCamMediaStream
                 );
                 if (hrAlloc.IsError)
                 {
-                    DiagLog.Error(
-                        "MediaStream",
-                        $"InitializeSampleAllocator({NumAllocatorSamples}) failed hr=0x{hrAlloc.Value:X8}"
-                    );
                     return hrAlloc;
                 }
                 _allocatorInitialized = true;
@@ -279,10 +263,6 @@ public sealed partial class VirtualCamMediaStream
                 _format == Constants.MFVideoFormat_NV12 ? "NV12"
                 : _format == Constants.MFVideoFormat_RGB32 ? "RGB32"
                 : _format.ToString("B");
-            DiagLog.Info(
-                "MediaStream",
-                $"Start(type={type != null} sendEvent={sendEvent}) format={fmtName} {_width}x{_height} @{_fpsNum}/{_fpsDen}fps allocatorSamples={NumAllocatorSamples}"
-            );
 
             ResetStopSignal();
             _nextFrameTime100Ns = 0;
@@ -304,10 +284,6 @@ public sealed partial class VirtualCamMediaStream
 
     public HRESULT Stop(bool sendEvent = true)
     {
-        DiagLog.Info(
-            "MediaStream",
-            $"Stop(sendEvent={sendEvent}) streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}"
-        );
         SignalStop();
         lock (_lock)
         {
@@ -335,10 +311,6 @@ public sealed partial class VirtualCamMediaStream
 
     public void Shutdown()
     {
-        DiagLog.Info(
-            "MediaStream",
-            $"Shutdown() streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}"
-        );
         SignalStop();
         lock (_lock)
         {
@@ -448,7 +420,6 @@ public sealed partial class VirtualCamMediaStream
     {
         lock (_lock)
         {
-            DiagLog.Info("MediaStream", $"SetStreamState({_state} -> {value})");
             if (_state == value)
                 return Constants.S_OK;
 
@@ -492,16 +463,11 @@ public sealed partial class VirtualCamMediaStream
             {
                 if (_queue is null || _allocator is null)
                 {
-                    DiagLog.Warn("MediaStream", "RequestSample -> MF_E_SHUTDOWN");
                     return Constants.MF_E_SHUTDOWN;
                 }
 
                 if (_state != MF_STREAM_STATE.MF_STREAM_STATE_RUNNING)
                 {
-                    DiagLog.Warn(
-                        "MediaStream",
-                        $"RequestSample while state={_state} -> MF_E_INVALIDREQUEST"
-                    );
                     return Constants.MF_E_INVALIDREQUEST;
                 }
 
@@ -509,10 +475,7 @@ public sealed partial class VirtualCamMediaStream
                 if (hrAlloc == Constants.MF_E_SAMPLEALLOCATOR_EMPTY)
                 {
                     // Reclaim any finalized COM sample wrappers waiting on GC before giving up.
-                    DiagLog.Warn(
-                        "MediaStream",
-                        $"AllocateSample returned MF_E_SAMPLEALLOCATOR_EMPTY at streamSample=#{_streamDeliveredSamples}; forcing GC and retrying once"
-                    );
+
                     GC.Collect();
                     GC.WaitForPendingFinalizers();
                     hrAlloc = _allocator.Object.AllocateSample(out sampleRaw);
@@ -520,10 +483,6 @@ public sealed partial class VirtualCamMediaStream
 
                 if (hrAlloc.IsError)
                 {
-                    DiagLog.Error(
-                        "MediaStream",
-                        $"AllocateSample failed hr=0x{hrAlloc.Value:X8} streamSamples={_streamDeliveredSamples} totalSamples={_deliveredSamples}"
-                    );
                     return hrAlloc;
                 }
 
@@ -610,11 +569,6 @@ public sealed partial class VirtualCamMediaStream
         }
         catch (Exception ex)
         {
-            DiagLog.Error(
-                "MediaStream",
-                $"RequestSample threw exception at streamSample=#{_streamDeliveredSamples} total=#{_deliveredSamples}",
-                ex
-            );
             return ex.HResult;
         }
     }
@@ -632,50 +586,15 @@ public sealed partial class VirtualCamMediaStream
         int sampleRefsAfterDispose
     )
     {
-        if (_streamDeliveredSamples <= 5)
-        {
-            DiagLog.Info(
-                "MediaStream",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Sample #{_streamDeliveredSamples} (total={_deliveredSamples}): status={read.Status} src={read.SrcWidth}x{read.SrcHeight} dst={_width}x{_height}({(isNv12 ? "NV12" : "RGB32")}) "
-                        + $"lock={(used2D ? "2D" : "1D")} pitch={pitch} bufLen={bufLen} seq={read.FrameSeq} hbAge={read.HeartbeatAgeMs:F1}ms "
-                        + $"wait={waitMs:F1}ms blit={blitMs:F2}ms total={totalMs:F1}ms refs={sampleRefsAfterDispose} token=0x{token:X}"
-                )
-            );
-        }
-
         if (read.Status != _lastReadStatus)
         {
-            DiagLog.Info(
-                "MediaStream",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"ReadStatus transition: {_lastReadStatus} -> {read.Status} (state={read.HeaderState} hbAge={read.HeartbeatAgeMs:F1}ms seq={read.FrameSeq} detail={read.Detail ?? "-"})"
-                )
-            );
             _lastReadStatus = read.Status;
         }
 
         if (read.IsOk && (read.SrcWidth != _lastSrcW || read.SrcHeight != _lastSrcH))
         {
-            DiagLog.Info(
-                "MediaStream",
-                $"Source resolution changed: {_lastSrcW}x{_lastSrcH} -> {read.SrcWidth}x{read.SrcHeight} (dst={_width}x{_height})"
-            );
             _lastSrcW = read.SrcWidth;
             _lastSrcH = read.SrcHeight;
-        }
-
-        if (totalMs > 55.0)
-        {
-            DiagLog.Warn(
-                "MediaStream",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Slow RequestSample #{_deliveredSamples}: total={totalMs:F1}ms wait={waitMs:F1}ms blit={blitMs:F2}ms status={read.Status}"
-                )
-            );
         }
 
         _statsDelivered++;
@@ -709,20 +628,6 @@ public sealed partial class VirtualCamMediaStream
         double elapsedSec = Stopwatch.GetElapsedTime(_statsWindowStartTick).TotalSeconds;
         if (elapsedSec >= 1.0)
         {
-            double avgWait = _statsDelivered > 0 ? _statsWaitSumMs / _statsDelivered : 0;
-            double avgBlit = _statsDelivered > 0 ? _statsBlitSumMs / _statsDelivered : 0;
-            int endEvents = Interlocked.Exchange(ref _statsEndEvents, 0);
-            DiagLog.Info(
-                "MediaStream",
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"STATS 1s: delivered={_statsDelivered} ({_statsDelivered / elapsedSec:F1}fps) endEvt={endEvents} live={_statsLive} standby={_statsStandby} "
-                        + $"dupSeq={_statsDupSeq} skippedSeq={_statsSkippedSeq} avgWait={avgWait:F1}ms maxWait={_statsWaitMaxMs:F1}ms "
-                        + $"avgBlit={avgBlit:F2}ms maxBlit={_statsBlitMaxMs:F2}ms maxTotal={_statsTotalMaxMs:F1}ms "
-                        + $"seq={_lastFrameSeq} src={_lastSrcW}x{_lastSrcH} dst={_width}x{_height}({(isNv12 ? "NV12" : "RGB32")}) hbAge={_lastHeartbeatAgeMs:F0}ms"
-                )
-            );
-
             _statsWindowStartTick = Stopwatch.GetTimestamp();
             _statsDelivered = 0;
             _statsLive = 0;

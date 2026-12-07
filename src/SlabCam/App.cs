@@ -195,7 +195,6 @@ public sealed class App : Application
             new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory }
         );
 
-        builder.Services.AddSingleton(_ => new OmarchyThemeService());
         builder.Services.AddSingleton(_ => new LocalizationService());
         builder.Services.AddSingleton<IAdbDiscoveryService, AdbDiscoveryService>();
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
@@ -226,10 +225,6 @@ public sealed class App : Application
         _host = builder.Build();
         _host.Start();
 
-        OmarchyThemeService themeService = _host.Services.GetRequiredService<OmarchyThemeService>();
-        themeService.Start();
-        OmarchyThemeService.ApplyToApplication(this, themeService.Current);
-
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             MainWindowViewModel vm = _host.Services.GetRequiredService<MainWindowViewModel>();
@@ -237,12 +232,10 @@ public sealed class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>
             {
-                DiagLog.Info("App", "desktop.Exit shutting down virtual camera & host...");
                 if (OperatingSystem.IsWindows())
                     WindowsMfVirtualCamSink.ShutdownVirtualCamera();
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
-                DiagLog.Info("App", "desktop.Exit complete.");
             };
 
             string? lookShot = Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
