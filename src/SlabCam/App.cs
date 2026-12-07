@@ -31,11 +31,6 @@ public sealed class App : Application
         DefineControlStyles();
     }
 
-    /// <summary>
-    /// Default palette. <see cref="OmarchyThemeService.ApplyToApplication"/> overwrites these
-    /// keys whenever the desktop theme changes, which is why every consumer below binds to the
-    /// resource key rather than to a fixed brush.
-    /// </summary>
     private void DefineThemeResources()
     {
         Color accent = Color.Parse("#FFD60A");
@@ -158,7 +153,7 @@ public sealed class App : Application
                 .PropertyEquals(InputElement.IsPointerOverProperty, true)
         )
         {
-            Setters = { new Setter(TemplatedControl.OpacityProperty, 0.92) },
+            Setters = { new Setter(Visual.OpacityProperty, 0.92) },
         };
 
         if (!includePressed)
@@ -171,7 +166,7 @@ public sealed class App : Application
                 .PropertyEquals(Button.IsPressedProperty, true)
         )
         {
-            Setters = { new Setter(TemplatedControl.OpacityProperty, 0.82) },
+            Setters = { new Setter(Visual.OpacityProperty, 0.82) },
         };
     }
 
@@ -200,7 +195,7 @@ public sealed class App : Application
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
         builder.Services.AddSingleton<ObamifyEffect>();
         builder.Services.AddSingleton<SpinThatShitEffect>();
-        builder.Services.AddSingleton<EffectPipeline>(sp => new EffectPipeline([
+        builder.Services.AddSingleton(sp => new EffectPipeline([
             sp.GetRequiredService<ObamifyEffect>(),
             sp.GetRequiredService<SpinThatShitEffect>(),
         ]));

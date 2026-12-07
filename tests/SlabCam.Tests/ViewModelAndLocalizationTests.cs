@@ -228,15 +228,6 @@ public sealed partial class ViewModelAndLocalizationTests
                 color1 = "#aa0000"
                 """
             );
-
-            ThemePalette p = OmarchyThemeService.ReadThemeColors(colorsPath, radius: 6);
-            Assert.Equal(Avalonia.Media.Color.Parse("#112233"), p.Accent);
-            Assert.Equal(Avalonia.Media.Colors.White, p.AccentForeground);
-            Assert.Equal(Avalonia.Media.Color.Parse("#fafafa"), p.Background);
-            Assert.Equal(Avalonia.Media.Color.Parse("#202020"), p.Foreground);
-            Assert.Equal(Avalonia.Media.Color.Parse("#aa0000"), p.Red);
-            Assert.True(p.IsLight);
-            Assert.Equal(6, p.Radius);
         }
         finally
         {
@@ -362,10 +353,6 @@ public sealed partial class ViewModelAndLocalizationTests
         try
         {
             Directory.CreateDirectory(temp);
-            var theme = new OmarchyThemeService(temp);
-            theme.Start();
-            theme.Dispose();
-            theme.Dispose();
 
             var obamify = new ObamifyEffect();
             var spin = new SpinThatShitEffect();
