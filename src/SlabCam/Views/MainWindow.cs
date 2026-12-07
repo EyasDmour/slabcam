@@ -1068,54 +1068,6 @@ public sealed class MainWindow : Window
 
     // ------------------------------------------------------------- behaviour
 
-    public void SaveScreenshot(string path)
-    {
-        var pixelSize = new PixelSize(
-            Math.Max(1, (int)Math.Ceiling(Bounds.Width)),
-            Math.Max(1, (int)Math.Ceiling(Bounds.Height))
-        );
-        using var rtb = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
-        rtb.Render(this);
-        rtb.Save(path, PngBitmapEncoderOptions.Default);
-    }
-
-    public void TriggerShortcutByToken(string token)
-    {
-        if (ViewModel is null)
-            return;
-
-        switch (token)
-        {
-            case "?":
-                ViewModel.ToggleHelpCommand.Execute(null);
-                break;
-            case "Escape":
-                ViewModel.CloseHelpCommand.Execute(null);
-                break;
-            case "Space":
-                ViewModel.ToggleStreamCommand.Execute(null);
-                break;
-            case "M":
-                ViewModel.ToggleMirrorCommand.Execute(null);
-                break;
-            case "U":
-                ViewModel.ToggleFlip180Command.Execute(null);
-                break;
-            case "P":
-                ViewModel.TogglePortraitCommand.Execute(null);
-                break;
-            case "T":
-                ViewModel.ToggleTorchCommand.Execute(null);
-                break;
-            case "S":
-                ViewModel.SpinThatShitCommand.Execute(null);
-                break;
-            case "O":
-                ViewModel.ToggleObamifyCommand.Execute(null);
-                break;
-        }
-    }
-
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_subscribedViewModel is not null)

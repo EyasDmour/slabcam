@@ -27,6 +27,7 @@ public sealed class App : Application
 
     public override void Initialize()
     {
+        RequestedThemeVariant = ThemeVariant.Dark;
         DefineThemeResources();
         DefineControlStyles();
     }
@@ -182,10 +183,6 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        bool autoProbe = string.IsNullOrEmpty(
-            Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT")
-        );
-
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(
             new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory }
         );
@@ -214,7 +211,7 @@ public sealed class App : Application
                 else
                     Dispatcher.UIThread.Post(action);
             },
-            autoProbe: autoProbe
+            autoProbe: true
         ));
 
         _host = builder.Build();
@@ -232,58 +229,8 @@ public sealed class App : Application
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
             };
-
-            string? lookShot = Environment.GetEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT");
-            if (!string.IsNullOrWhiteSpace(lookShot))
-                _ = CaptureLookScreenshotAsync(window, lookShot, desktop);
         }
 
         base.OnFrameworkInitializationCompleted();
-    }
-
-    private static async Task CaptureLookScreenshotAsync(
-        MainWindow window,
-        string shotPath,
-        IClassicDesktopStyleApplicationLifetime desktop
-    )
-    {
-        string? rawSize = Environment.GetEnvironmentVariable("OMARCHY_LOOK_SIZE");
-        if (!string.IsNullOrWhiteSpace(rawSize))
-        {
-            string[] parts = rawSize.Split('x');
-            if (
-                parts.Length == 2
-                && int.TryParse(parts[0], out int w)
-                && int.TryParse(parts[1], out int h)
-            )
-            {
-                window.Width = w;
-                window.Height = h;
-            }
-        }
-
-        string rawKeys = Environment.GetEnvironmentVariable("OMARCHY_LOOK_KEYS") ?? string.Empty;
-        string[] keys = rawKeys.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        await Task.Delay(700);
-        foreach (string key in keys)
-        {
-            window.TriggerShortcutByToken(key);
-            await Task.Delay(250);
-        }
-
-        int delayMs = int.TryParse(
-            Environment.GetEnvironmentVariable("OMARCHY_LOOK_DELAY_MS"),
-            out int parsedDelay
-        )
-            ? parsedDelay
-            : 500;
-        await Task.Delay(delayMs);
-
-        string? parent = Path.GetDirectoryName(Path.GetFullPath(shotPath));
-        if (!string.IsNullOrEmpty(parent))
-            Directory.CreateDirectory(parent);
-
-        window.SaveScreenshot(shotPath);
-        desktop.Shutdown();
     }
 }

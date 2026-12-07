@@ -6,29 +6,20 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SlabCam.Services;
 
-public sealed partial class LocalizationService : ObservableObject, IDisposable
+public sealed partial class LocalizationService : ObservableObject
 {
-    private readonly string _languageFilePath;
     private readonly Dictionary<string, string> _english = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _active = new(StringComparer.Ordinal);
-    private FileSystemWatcher? _watcher;
 
-    public LocalizationService(string? languageOverride = null, string? languageFilePath = null)
+    public LocalizationService(string? languageOverride = null)
     {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _languageFilePath = languageFilePath
-            ?? Path.Combine(home, ".config", "omarchy", "language");
-
         LoadCatalog("en", _english);
 
         string code = !string.IsNullOrWhiteSpace(languageOverride)
             ? languageOverride.Trim()
-            : ReadLanguageCode(_languageFilePath);
+            : CultureInfo.CurrentUICulture.Name;
 
         ApplyLanguage(code);
-
-        if (string.IsNullOrWhiteSpace(languageOverride))
-            ArmWatcher();
     }
 
     public string LanguageCode { get; private set; } = "en";
@@ -115,12 +106,6 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
         return dict;
     }
 
-    public void Dispose()
-    {
-        _watcher?.Dispose();
-        _watcher = null;
-    }
-
     private void ApplyLanguage(string rawCode)
     {
         string code = NormalizeLanguageCode(rawCode);
@@ -138,24 +123,6 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(string.Empty);
-    }
-
-    private static string ReadLanguageCode(string path)
-    {
-        string? envLang = Environment.GetEnvironmentVariable("OMARCHY_LANGUAGE");
-        if (!string.IsNullOrWhiteSpace(envLang))
-            return envLang.Trim();
-
-        try
-        {
-            if (File.Exists(path))
-                return File.ReadAllText(path).Trim();
-        }
-        catch
-        {
-            // Fall back to English.
-        }
-        return "en";
     }
 
     private static string NormalizeLanguageCode(string code)
@@ -183,29 +150,6 @@ public sealed partial class LocalizationService : ObservableObject, IDisposable
         {
             if (prop.Value.ValueKind == JsonValueKind.String)
                 target[prop.Name] = prop.Value.GetString() ?? prop.Name;
-        }
-    }
-
-    private void ArmWatcher()
-    {
-        string? dir = Path.GetDirectoryName(_languageFilePath);
-        string file = Path.GetFileName(_languageFilePath);
-        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
-            return;
-
-        try
-        {
-            _watcher = new FileSystemWatcher(dir, file)
-            {
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName,
-                EnableRaisingEvents = true,
-            };
-            _watcher.Changed += (_, _) => ApplyLanguage(ReadLanguageCode(_languageFilePath));
-            _watcher.Created += (_, _) => ApplyLanguage(ReadLanguageCode(_languageFilePath));
-        }
-        catch
-        {
-            // Ignore watcher issues.
         }
     }
 }

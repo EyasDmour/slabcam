@@ -85,7 +85,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -148,7 +148,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -175,7 +175,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -204,35 +204,6 @@ public sealed partial class ViewModelAndLocalizationTests
         Assert.Equal(0.5, vm.ZoomMin, 3);
         Assert.Equal(25.0, vm.ZoomMax, 3);
         Assert.True(vm.IsStreaming);
-    }
-
-    [Fact]
-    public void ThemeTomlParserSupportsAliasesAndLightMode()
-    {
-        string temp = Path.Combine(
-            Path.GetTempPath(),
-            "slabcam-theme-" + Guid.NewGuid().ToString("N")
-        );
-        try
-        {
-            Directory.CreateDirectory(temp);
-            string colorsPath = Path.Combine(temp, "colors.toml");
-            File.WriteAllText(
-                colorsPath,
-                """
-                mode = "light"
-                theme_type = "dark"
-                accent = "#112233"
-                bg = #fafafa # paper
-                foreground = '#202020'
-                color1 = "#aa0000"
-                """
-            );
-        }
-        finally
-        {
-            Directory.Delete(temp, recursive: true);
-        }
     }
 
     [Fact]
@@ -331,7 +302,7 @@ public sealed partial class ViewModelAndLocalizationTests
                 }
             )
             {
-                using var loc = new LocalizationService("en");
+                var loc = new LocalizationService("en");
                 string? val =
                     typeof(LocalizationService).GetProperty(propName)?.GetValue(loc) as string;
                 Assert.False(string.IsNullOrEmpty(val), $"Empty LocalizationService.{propName}");
@@ -344,40 +315,25 @@ public sealed partial class ViewModelAndLocalizationTests
     }
 
     [Fact]
-    public void DisposeIsIdempotentForThemeServiceLocalizationAndViewModel()
+    public void DisposeIsIdempotentForViewModel()
     {
-        string temp = Path.Combine(
-            Path.GetTempPath(),
-            "slabcam-dispose-" + Guid.NewGuid().ToString("N")
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        var loc = new LocalizationService("en");
+        var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            loc,
+            new NullSink(),
+            autoProbe: false
         );
-        try
-        {
-            Directory.CreateDirectory(temp);
 
-            var obamify = new ObamifyEffect();
-            var spin = new SpinThatShitEffect();
-            var pipeline = new EffectPipeline([obamify, spin]);
-            var loc = new LocalizationService("en");
-            var vm = new MainWindowViewModel(
-                new FakeDiscoveryService(),
-                new FakeVirtualCameraSetup(),
-                pipeline,
-                spin,
-                obamify,
-                loc,
-                new NullSink(),
-                autoProbe: false
-            );
-
-            vm.Dispose();
-            vm.Dispose();
-            loc.Dispose();
-            loc.Dispose();
-        }
-        finally
-        {
-            Directory.Delete(temp, recursive: true);
-        }
+        vm.Dispose();
+        vm.Dispose();
     }
 
     [Fact]
@@ -410,7 +366,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -449,7 +405,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -508,7 +464,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -601,7 +557,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        using var loc = new LocalizationService("en");
+        var loc = new LocalizationService("en");
         using var vm = new MainWindowViewModel(
             fakeDiscovery,
             new FakeVirtualCameraSetup(),

@@ -170,4 +170,4 @@ jobs:
 
             > **Platform notes:**
             > - **Windows 11 (Build 22000+):** Uses Windows 11's native userspace `MFCreateVirtualCamera` API — **no OBS Studio required**, and `"SlabCam"` is visible to Windows Camera, Teams, Discord, Chrome/Edge/Firefox, Zoom, OBS, and DirectShow apps. *(Windows 10 support can be added later via a standalone DirectShow filter such as `tshino/softcam`/`UnityCapture` or by restoring OBS as a Windows 10 fallback.)*
-            > - **Linux:** Install the `v4l2loopback` kernel module for your distro (`v4l2loopback-dkms` on Arch/Omarchy/Ubuntu/Debian, `v4l2loopback` on Fedora).
+            > - **Linux:** Install the `v4l2loopback` kernel module for your distro (`v4l2loopback-dkms` on Arch/Ubuntu/Debian, `v4l2loopback` on Fedora).
