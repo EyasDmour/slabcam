@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using SlabCam.Controls;
 using SlabCam.Effects;
+using SlabCam.Models;
 using SlabCam.Services;
 
 namespace SlabCam.Views;
@@ -18,16 +19,14 @@ public sealed class TargetCropDialog : Window
     private readonly SquareCropControl _cropControl;
 
     public TargetCropDialog()
-        : this(null, new LocalizationService("en"), 128) { }
+        : this(null, new Labels(), 128) { }
 
-    public TargetCropDialog(Bitmap? sourceBitmap, LocalizationService loc, int targetSize = 128)
+    public TargetCropDialog(Bitmap? sourceBitmap, Labels labels, int targetSize = 128)
     {
         _sourceBitmap = sourceBitmap;
         _targetSize = targetSize;
 
-        // The whole dialog binds against the LocalizationService, exactly as x:DataType did.
-        DataContext = loc;
-        Bind(TitleProperty, new Binding(nameof(LocalizationService.CropTargetTitle)));
+        Title = labels.CropTargetTitle;
         Icon = AppIcon.Load();
         Width = 560;
         Height = 560;
@@ -50,21 +49,26 @@ public sealed class TargetCropDialog : Window
         if (_sourceBitmap is not null)
             _cropControl.SourceBitmap = _sourceBitmap;
 
-        Content = BuildContent(loc);
+        Content = BuildContent(labels);
 
         KeyDown += OnDialogKeyDown;
     }
 
-    private Grid BuildContent(LocalizationService loc)
+    private Grid BuildContent(Labels labels)
     {
-        var title = new TextBlock { FontSize = 16, FontWeight = FontWeight.Bold };
-        title.Bind(
-            TextBlock.TextProperty,
-            new Binding(nameof(LocalizationService.CropTargetTitle))
-        );
+        var title = new TextBlock
+        {
+            Text = labels.CropTargetTitle,
+            FontSize = 16,
+            FontWeight = FontWeight.Bold,
+        };
 
-        var hint = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
-        hint.Bind(TextBlock.TextProperty, new Binding(nameof(LocalizationService.CropTargetHint)));
+        var hint = new TextBlock
+        {
+            Text = labels.CropTargetHint,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        };
         hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
         var header = new StackPanel { Spacing = 4 };
@@ -86,19 +90,10 @@ public sealed class TargetCropDialog : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
             ColumnSpacing = 8,
         };
+        buttons.Children.Add(SlabButton(labels.Reset, OnResetClicked, column: 0));
+        buttons.Children.Add(SlabButton(labels.Cancel, OnCancelClicked, column: 2));
         buttons.Children.Add(
-            SlabButton(nameof(LocalizationService.Reset), OnResetClicked, column: 0)
-        );
-        buttons.Children.Add(
-            SlabButton(nameof(LocalizationService.Cancel), OnCancelClicked, column: 2)
-        );
-        buttons.Children.Add(
-            SlabButton(
-                nameof(LocalizationService.UseTarget),
-                OnConfirmClicked,
-                column: 3,
-                primary: true
-            )
+            SlabButton(labels.UseTarget, OnConfirmClicked, column: 3, primary: true)
         );
 
         var root = new Grid
@@ -117,17 +112,21 @@ public sealed class TargetCropDialog : Window
     }
 
     private static Button SlabButton(
-        string contentKey,
+        string content,
         EventHandler<RoutedEventArgs> onClick,
         int column,
         bool primary = false
     )
     {
-        var button = new Button { Focusable = false, Classes = { "slab" } };
+        var button = new Button
+        {
+            Content = content,
+            Focusable = false,
+            Classes = { "slab" },
+        };
         if (primary)
             button.Classes.Add("primary");
 
-        button.Bind(ContentControl.ContentProperty, new Binding(contentKey));
         button.Click += onClick;
         Grid.SetColumn(button, column);
         return button;

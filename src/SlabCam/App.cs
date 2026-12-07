@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SlabCam.Discovery;
 using SlabCam.Effects;
-using SlabCam.Services;
+using SlabCam.Models;
 using SlabCam.Sinks;
 using SlabCam.ViewModels;
 using SlabCam.Views;
@@ -187,7 +187,7 @@ public sealed class App : Application
             new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory }
         );
 
-        builder.Services.AddSingleton(_ => new LocalizationService());
+        builder.Services.AddSingleton(new Labels());
         builder.Services.AddSingleton<IAdbDiscoveryService, AdbDiscoveryService>();
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
         builder.Services.AddSingleton<ObamifyEffect>();
@@ -202,7 +202,7 @@ public sealed class App : Application
             sp.GetRequiredService<EffectPipeline>(),
             sp.GetRequiredService<SpinThatShitEffect>(),
             sp.GetRequiredService<ObamifyEffect>(),
-            sp.GetRequiredService<LocalizationService>(),
+            sp.GetRequiredService<Labels>(),
             sink: null,
             dispatchToUi: action =>
             {

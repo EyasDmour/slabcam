@@ -8,7 +8,6 @@ using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
 using SlabCam.Platform;
-using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
 
@@ -28,7 +27,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ITriggerableVideoEffect _spinEffect;
     private readonly ObamifyEffect _obamifyEffect;
     private readonly StreamSession _session;
-    private readonly LocalizationService _loc;
+    private readonly Labels _labels;
     private readonly Action<Action> _dispatch;
     private readonly bool _autoProbe;
 
@@ -51,7 +50,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         EffectPipeline pipeline,
         ITriggerableVideoEffect spinEffect,
         ObamifyEffect obamifyEffect,
-        LocalizationService loc,
+        Labels labels,
         IVideoSink? sink = null,
         Action<Action>? dispatchToUi = null,
         bool autoProbe = true
@@ -63,7 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _spinEffect = spinEffect;
         _obamifyEffect = obamifyEffect;
         _obamifyEffect.Strength = ObamaStrength;
-        _loc = loc;
+        _labels = labels;
         _dispatch = dispatchToUi ?? (static a => a());
         _autoProbe = autoProbe;
 
@@ -89,16 +88,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _spinEffect.ActiveChanged += active => _dispatch(() => IsSpinning = active);
         _obamifyEffect.ActiveChanged += active => _dispatch(() => IsObamified = active);
 
-        _loc.PropertyChanged += (_, _) => RebuildLocalizedOptions();
-
         VirtualDevice = _virtualSetup.FindVirtualDevice();
-        RebuildLocalizedOptions();
+        RebuildOptions();
 
         if (_autoProbe)
             _ = InitializeAsync();
     }
 
-    public LocalizationService Loc => _loc;
+    public Labels Labels => _labels;
 
     public event PreviewFrameHandler? PreviewFrame;
     public event Action? PreviewCleared;
@@ -216,8 +213,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool HasCustomObamifyTarget => !string.IsNullOrEmpty(CustomObamifyTargetName);
 
-    public string ObamifyTargetLabel =>
-        _loc.Format("Target: %1", CustomObamifyTargetName ?? _loc["Obama"]);
+    public string ObamifyTargetLabel => $"Target: {CustomObamifyTargetName ?? _labels.Obama}";
 
     public string ObamaStrengthText =>
         $"{(ObamaStrength * 100.0).ToString("F0", CultureInfo.InvariantCulture)}%";
@@ -356,10 +352,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string PriorityHintText =>
         VideoPresets.ResolvePriority(TargetFps, BitrateMbps) switch
         {
-            StreamPriority.FrameRate => _loc["Priority: frame rate"],
-            StreamPriority.Quality => _loc["Priority: quality"],
-            StreamPriority.Manual => _loc["Priority: manual"],
-            _ => _loc["Priority: balanced"],
+            StreamPriority.FrameRate => _labels.PriorityFrameRate,
+            StreamPriority.Quality => _labels.PriorityQuality,
+            StreamPriority.Manual => _labels.PriorityManual,
+            _ => _labels.PriorityBalanced,
         };
 
     public string AppVersion { get; } = GetAppVersion();
@@ -385,7 +381,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasUltrawide => ZoomMin < 0.98;
     public bool HasTelephoto => SelectedCameraFacing == "back" && ZoomMax >= 4.9;
     public bool ShowCropOverlay => IsStreaming && HasFrame && !IsSpinning && !IsObamified;
-    public string ObamifyButtonText => IsObamified ? _loc["Un-Obamify"] : _loc["Obamify"];
+    public string ObamifyButtonText => IsObamified ? _labels.UnObamify : _labels.Obamify;
 
     public bool IsLandscape => !Portrait;
     public bool IsAspectNative => AspectRatio == "native";
@@ -397,33 +393,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsTeleHighlighted => Math.Abs(Zoom - 5.0) < 0.4;
 
     public string StreamButtonText =>
-        IsStreaming ? _loc["Stop"] : (IsStarting ? _loc["Starting…"] : _loc["Start"]);
+        IsStreaming ? _labels.Stop : (IsStarting ? _labels.Starting : _labels.Start);
 
     public string ViewfinderTitle =>
-        IsStarting ? _loc["Connecting to phone camera…"] : _loc["SlabCam Viewfinder"];
+        IsStarting ? _labels.ConnectingToPhoneCamera : _labels.SlabCamViewfinder;
 
     public string ViewfinderHint =>
         Devices.Count == 0
-            ? _loc[
-                "Connect an unlocked Android 12+ phone via USB or wireless ADB, then press Start."
-            ]
-            : _loc.Format(
-                "Click and drag on the live feed to crop before streaming to %1.",
-                string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice
-            );
+            ? _labels.ConnectPhoneHint
+            : $"Click and drag on the live feed to crop before streaming to {(string.IsNullOrEmpty(VirtualDevice) ? "SlabCam" : VirtualDevice)}.";
 
     public string StatusPillText =>
         IsStreaming
-            ? _loc.Format(
-                "LIVE · %1×%2 · %3 fps · %4 · %5x · %6",
-                StreamWidth,
-                StreamHeight,
-                LiveFps.ToString("F0", CultureInfo.InvariantCulture),
-                FormatBandwidth(LiveBandwidthMbps),
-                Zoom.ToString("F1", CultureInfo.InvariantCulture),
-                VirtualDevice
-            )
-            : _loc["Starting…"];
+            ? $"LIVE · {StreamWidth}×{StreamHeight} · {LiveFps.ToString("F0", CultureInfo.InvariantCulture)} fps · {FormatBandwidth(LiveBandwidthMbps)} · {Zoom.ToString("F1", CultureInfo.InvariantCulture)}x · {VirtualDevice}"
+            : _labels.Starting;
 
     internal static string FormatBandwidth(double mbps)
     {
@@ -495,13 +478,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (_autoProbe)
                 await RefreshDevicesAsync();
-            ErrorText = _loc["Connect an unlocked phone with USB debugging enabled."];
+            ErrorText = _labels.ConnectPhoneError;
             return;
         }
 
         if (string.IsNullOrEmpty(ToolPaths.FindBundledTool("ffmpeg")))
         {
-            ErrorText = _loc["Missing required tool: ffmpeg"];
+            ErrorText = _labels.MissingFfmpeg;
             return;
         }
 
@@ -591,7 +574,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 Devices.Clear();
                 foreach (DeviceInfo raw in list)
                 {
-                    string transport = _loc[raw.IsWireless ? "Wi-Fi" : "USB"];
+                    string transport = raw.IsWireless ? _labels.WiFi : _labels.Usb;
                     string label =
                         raw.State == "device"
                             ? $"{raw.Model} ({transport})"
@@ -651,7 +634,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (FileNotFoundException)
         {
-            ErrorText = _loc["Missing required tool: adb"];
+            ErrorText = _labels.MissingAdb;
         }
         catch (Exception ex)
         {
@@ -829,9 +812,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 {
                     string facingLabel = raw.Facing switch
                     {
-                        "back" => _loc["Back"],
-                        "front" => _loc["Front"],
-                        "external" => _loc["External"],
+                        "back" => _labels.Back,
+                        "front" => _labels.Front,
+                        "external" => _labels.External,
                         _ => raw.Facing,
                     };
                     Cameras.Add(
@@ -912,7 +895,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         SelectedFps = null;
         FpsOptions.Clear();
-        FpsOptions.Add(new(0, _loc["Auto"]));
+        FpsOptions.Add(new(0, _labels.Auto));
         foreach (int fps in VideoPresets.GetSupportedFpsOptions(SelectedCamera))
             FpsOptions.Add(new(fps, $"{fps} fps"));
 
@@ -950,7 +933,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         else
         {
-            ResolutionOptions.Add(new("max", _loc["Max"]));
+            ResolutionOptions.Add(new("max", _labels.Max));
             ResolutionOptions.Add(new("4k", "4K"));
             ResolutionOptions.Add(new("1440p", "1440p"));
             ResolutionOptions.Add(new("1080p", "1080p"));
@@ -972,7 +955,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ?? ResolutionOptions[0];
     }
 
-    private void RebuildLocalizedOptions()
+    private void RebuildOptions()
     {
         _suppressConfigRestart = true;
         try
@@ -982,7 +965,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             SelectedBitrate = null;
             BitrateOptions.Clear();
-            BitrateOptions.Add(new(0, _loc["Auto"]));
+            BitrateOptions.Add(new(0, _labels.Auto));
             BitrateOptions.Add(new(6, "6 Mbps"));
             BitrateOptions.Add(new(10, "10 Mbps"));
             BitrateOptions.Add(new(16, "16 Mbps"));
@@ -1000,31 +983,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 ?? CodecOptions[0];
 
             ShortcutItems.Clear();
-            ShortcutItems.Add(new("Space", _loc["Start or stop webcam"]));
-            ShortcutItems.Add(new("P", _loc["Toggle portrait or landscape"]));
-            ShortcutItems.Add(new("M", _loc["Toggle horizontal mirror"]));
-            ShortcutItems.Add(new("U", _loc["Toggle 180° flip"]));
-            ShortcutItems.Add(new("T", _loc["Toggle camera torch"]));
-            ShortcutItems.Add(new("+ / -", _loc["Zoom in or out"]));
-            ShortcutItems.Add(new("R", _loc["Reset visual crop"]));
-            ShortcutItems.Add(new("S", _loc["Spin the camera view in 3D"]));
-            ShortcutItems.Add(new("O", _loc["Freeze frame and morph into Obama"]));
-            ShortcutItems.Add(new("F5", _loc["Refresh ADB devices"]));
-            ShortcutItems.Add(new("?", _loc["Show or hide the shortcuts"]));
-            ShortcutItems.Add(new("Q", _loc["Quit"]));
+            ShortcutItems.Add(new("Space", _labels.StartOrStopWebcam));
+            ShortcutItems.Add(new("P", _labels.TogglePortraitOrLandscape));
+            ShortcutItems.Add(new("M", _labels.ToggleHorizontalMirror));
+            ShortcutItems.Add(new("U", _labels.Toggle180Flip));
+            ShortcutItems.Add(new("T", _labels.ToggleCameraTorch));
+            ShortcutItems.Add(new("+ / -", _labels.ZoomInOrOut));
+            ShortcutItems.Add(new("R", _labels.ResetVisualCrop));
+            ShortcutItems.Add(new("S", _labels.SpinTheCameraViewIn3D));
+            ShortcutItems.Add(new("O", _labels.FreezeFrameAndMorphIntoObama));
+            ShortcutItems.Add(new("F5", _labels.RefreshAdbDevices));
+            ShortcutItems.Add(new("?", _labels.ShowOrHideTheShortcuts));
+            ShortcutItems.Add(new("Q", _labels.Quit));
         }
         finally
         {
             _suppressConfigRestart = false;
         }
-
-        OnPropertyChanged(nameof(StreamButtonText));
-        OnPropertyChanged(nameof(ObamifyButtonText));
-        OnPropertyChanged(nameof(ObamifyTargetLabel));
-        OnPropertyChanged(nameof(ViewfinderTitle));
-        OnPropertyChanged(nameof(ViewfinderHint));
-        OnPropertyChanged(nameof(StatusPillText));
-        OnPropertyChanged(nameof(PriorityHintText));
     }
 
     private void SetZoomInternal(double targetZoom, bool sendToWorker)

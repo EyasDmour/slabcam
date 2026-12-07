@@ -43,10 +43,10 @@ One application project, `src/SlabCam/SlabCam.csproj`, plus a separate xUnit tes
 | `Sinks/` | `V4l2VideoSink` (Linux `ioctl`) and `WindowsMfVirtualCamSink` (Windows 11 `MFCreateVirtualCamera` + shared memory) |
 | `VirtualCam/` | Pure-C# NativeAOT Windows 11 Media Foundation COM media source (`SlabCam.VirtualCam.dll`), built from `src/SlabCam/SlabCam.csproj` via `-p:SlabCamTarget=VirtualCam` |
 | `Discovery/`, `Platform/` | ADB device/camera parsing and bundled-tool lookup |
-| `ViewModels/`, `Views/`, `Controls/`, `Services/` | Avalonia 12 + `CommunityToolkit.Mvvm` GUI: compiled bindings, optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder, JSON i18n (`en`, `da`) |
+| `ViewModels/`, `Views/`, `Controls/` | Avalonia 12 + `CommunityToolkit.Mvvm` GUI: compiled bindings, optical zoom slider & lens presets (`UW`, `1x`, `Tele`), torch/mirror/180° flip, drag-to-crop viewfinder; all UI text lives in a single `Labels` record |
 | `Cli/` | `--spin-demo`, `--obamify-demo`, and `--live-smoke-test` entry points |
 
-`tests/SlabCam.Tests/` covers frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, ViewModel behavior, and localization parity.
+`tests/SlabCam.Tests/` covers frame math, Linux `v4l2_format` ABI, device/camera parsing, effects lifecycle, and ViewModel behavior.
 
 ## Build from Source
 

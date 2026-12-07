@@ -41,11 +41,7 @@
   <ItemGroup Condition="'$(SlabCamTarget)' != 'VirtualCam'">
     <Compile Remove="VirtualCam/**" />
     <!-- The .dat.zst exclusion keeps the Obamify target from being embedded twice. -->
-    <AvaloniaResource
-      Include="Assets/**"
-      Exclude="Assets/i18n/**;Assets/*.dat.zst;Assets/slabcam.ico"
-    />
-    <EmbeddedResource Include="Assets/i18n/*.json" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/*.dat.zst;Assets/slabcam.ico" />
     <EmbeddedResource Include="Assets/*.dat.zst" />
     <InternalsVisibleTo Include="SlabCam.Tests" />
   </ItemGroup>

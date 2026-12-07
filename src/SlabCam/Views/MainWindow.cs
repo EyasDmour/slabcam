@@ -13,7 +13,6 @@ using Avalonia.Platform.Storage;
 using SlabCam.Controls;
 using SlabCam.Effects;
 using SlabCam.Models;
-using SlabCam.Services;
 using SlabCam.ViewModels;
 
 namespace SlabCam.Views;
@@ -33,7 +32,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        this.Bind(TitleProperty, LocBinding(nameof(LocalizationService.AppTitle)));
+        this.Bind(TitleProperty, LabelBinding(nameof(Labels.AppTitle)));
         Icon = AppIcon.Load();
         Width = 1180;
         Height = 760;
@@ -283,19 +282,13 @@ public sealed class MainWindow : Window
         row.Children.Add(status);
 
         row.Children.Add(
-            StatusBadge(nameof(MainWindowViewModel.CropActive), nameof(LocalizationService.Cropped))
+            StatusBadge(nameof(MainWindowViewModel.CropActive), nameof(Labels.Cropped))
         );
         row.Children.Add(
-            StatusBadge(
-                nameof(MainWindowViewModel.IsSpinning),
-                nameof(LocalizationService.Spinning)
-            )
+            StatusBadge(nameof(MainWindowViewModel.IsSpinning), nameof(Labels.Spinning))
         );
         row.Children.Add(
-            StatusBadge(
-                nameof(MainWindowViewModel.IsObamified),
-                nameof(LocalizationService.Obamified)
-            )
+            StatusBadge(nameof(MainWindowViewModel.IsObamified), nameof(Labels.Obamified))
         );
 
         pill.Child = row;
@@ -325,7 +318,7 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         badge.Bind(IsVisibleProperty, new Binding(visiblePath));
-        badge.Bind(TextBlock.TextProperty, LocBinding(textKey));
+        badge.Bind(TextBlock.TextProperty, LabelBinding(textKey));
         badge.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeAccentBrush"));
         return badge;
     }
@@ -350,7 +343,7 @@ public sealed class MainWindow : Window
         );
         leftControls.Children.Add(stream);
 
-        var uw = SlabButton(LocBinding(nameof(LocalizationService.Uw)));
+        var uw = SlabButton(LabelBinding(nameof(Labels.Uw)));
         uw.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasUltrawide)));
         uw.Bind(
             Button.CommandProperty,
@@ -369,7 +362,7 @@ public sealed class MainWindow : Window
         );
         leftControls.Children.Add(oneX);
 
-        var tele = SlabButton(LocBinding(nameof(LocalizationService.Tele)));
+        var tele = SlabButton(LabelBinding(nameof(Labels.Tele)));
         tele.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasTelephoto)));
         tele.Click += (_, _) => ViewModel?.SetZoom(5.0);
         RegisterActive(
@@ -400,17 +393,14 @@ public sealed class MainWindow : Window
             Focusable = false,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        lockRatio.Bind(
-            ContentControl.ContentProperty,
-            LocBinding(nameof(LocalizationService.LockCropRatio))
-        );
+        lockRatio.Bind(ContentControl.ContentProperty, LabelBinding(nameof(Labels.LockCropRatio)));
         lockRatio.Bind(
             ToggleButton.IsCheckedProperty,
             new Binding(nameof(MainWindowViewModel.CropLockAspect)) { Mode = BindingMode.TwoWay }
         );
         rightControls.Children.Add(lockRatio);
 
-        var resetCrop = SlabButton(LocBinding(nameof(LocalizationService.ResetCrop)));
+        var resetCrop = SlabButton(LabelBinding(nameof(Labels.ResetCrop)));
         resetCrop.Bind(IsEnabledProperty, new Binding(nameof(MainWindowViewModel.CropActive)));
         resetCrop.Bind(
             Button.CommandProperty,
@@ -428,41 +418,33 @@ public sealed class MainWindow : Window
     {
         var panel = new StackPanel { Margin = new Thickness(12, 10), Spacing = 5 };
 
-        panel.Children.Add(SectionHeader(nameof(LocalizationService.DeviceAndCamera)));
+        panel.Children.Add(SectionHeader(nameof(Labels.DeviceAndCamera)));
         panel.Children.Add(BuildDevicePicker());
         panel.Children.Add(BuildCameraPicker());
         panel.Children.Add(Divider());
 
         panel.Children.Add(BuildLiveControlsHeader());
         panel.Children.Add(
-            BuildLabeledValue(
-                nameof(LocalizationService.Zoom),
-                nameof(MainWindowViewModel.ZoomLabelText)
-            )
+            BuildLabeledValue(nameof(Labels.Zoom), nameof(MainWindowViewModel.ZoomLabelText))
         );
         panel.Children.Add(BuildZoomSlider());
+        panel.Children.Add(BuildToggleRow(nameof(Labels.Torch), nameof(MainWindowViewModel.Torch)));
         panel.Children.Add(
-            BuildToggleRow(nameof(LocalizationService.Torch), nameof(MainWindowViewModel.Torch))
+            BuildToggleRow(nameof(Labels.Mirror), nameof(MainWindowViewModel.Mirror))
         );
         panel.Children.Add(
-            BuildToggleRow(nameof(LocalizationService.Mirror), nameof(MainWindowViewModel.Mirror))
+            BuildToggleRow(nameof(Labels.Flip180), nameof(MainWindowViewModel.Flip180))
         );
         panel.Children.Add(
-            BuildToggleRow(nameof(LocalizationService.Flip180), nameof(MainWindowViewModel.Flip180))
-        );
-        panel.Children.Add(
-            BuildToggleRow(
-                nameof(LocalizationService.FunEffects),
-                nameof(MainWindowViewModel.ShowFunEffects)
-            )
+            BuildToggleRow(nameof(Labels.FunEffects), nameof(MainWindowViewModel.ShowFunEffects))
         );
         panel.Children.Add(BuildFunEffectsPanel());
         panel.Children.Add(Divider());
 
-        panel.Children.Add(SectionHeader(nameof(LocalizationService.VideoOutput)));
-        panel.Children.Add(InlineLabel(nameof(LocalizationService.Orientation)));
+        panel.Children.Add(SectionHeader(nameof(Labels.VideoOutput)));
+        panel.Children.Add(InlineLabel(nameof(Labels.Orientation)));
         panel.Children.Add(BuildOrientationToggle());
-        panel.Children.Add(InlineLabel(nameof(LocalizationService.AspectRatio)));
+        panel.Children.Add(InlineLabel(nameof(Labels.AspectRatio)));
         panel.Children.Add(BuildAspectToggle());
         panel.Children.Add(BuildVideoOptions());
 
@@ -499,12 +481,12 @@ public sealed class MainWindow : Window
         );
         devices.Bind(
             ComboBox.PlaceholderTextProperty,
-            LocBinding(nameof(LocalizationService.NoPhoneDetected))
+            LabelBinding(nameof(Labels.NoPhoneDetected))
         );
         devices.ItemTemplate = ItemLabel<DeviceInfo>(d => d.Label);
         grid.Children.Add(devices);
 
-        var refresh = SlabButton(LocBinding(nameof(LocalizationService.Refresh)));
+        var refresh = SlabButton(LabelBinding(nameof(Labels.Refresh)));
         refresh.Bind(
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.RefreshDevicesCommand))
@@ -530,10 +512,7 @@ public sealed class MainWindow : Window
             SelectingItemsControl.SelectedItemProperty,
             new Binding(nameof(MainWindowViewModel.SelectedCamera)) { Mode = BindingMode.TwoWay }
         );
-        cameras.Bind(
-            ComboBox.PlaceholderTextProperty,
-            LocBinding(nameof(LocalizationService.DefaultBack))
-        );
+        cameras.Bind(ComboBox.PlaceholderTextProperty, LabelBinding(nameof(Labels.DefaultBack)));
         cameras.ItemTemplate = ItemLabel<CameraInfo>(c => c.Label);
         return cameras;
     }
@@ -546,7 +525,7 @@ public sealed class MainWindow : Window
             FontWeight = FontWeight.Bold,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        header.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.LiveControls)));
+        header.Bind(TextBlock.TextProperty, LabelBinding(nameof(Labels.LiveControls)));
         header.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
         var badge = new Border
@@ -558,7 +537,7 @@ public sealed class MainWindow : Window
         badge.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeBadgeCornerRadius"));
 
         var badgeText = new TextBlock { FontSize = 10, FontWeight = FontWeight.Bold };
-        badgeText.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.Instant)));
+        badgeText.Bind(TextBlock.TextProperty, LabelBinding(nameof(Labels.Instant)));
         badgeText.Bind(
             TextBlock.ForegroundProperty,
             this.GetResourceObservable("ThemeAccentForegroundBrush")
@@ -592,7 +571,7 @@ public sealed class MainWindow : Window
     private StackPanel BuildObamaStrength()
     {
         var label = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.ObamaStrength)));
+        label.Bind(TextBlock.TextProperty, LabelBinding(nameof(Labels.ObamaStrength)));
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
         var value = new TextBlock
@@ -624,10 +603,7 @@ public sealed class MainWindow : Window
             RangeBase.ValueProperty,
             new Binding(nameof(MainWindowViewModel.ObamaStrength)) { Mode = BindingMode.TwoWay }
         );
-        slider.Bind(
-            ToolTip.TipProperty,
-            LocBinding(nameof(LocalizationService.ObamaStrengthTooltip))
-        );
+        slider.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.ObamaStrengthTooltip)));
 
         var stack = new StackPanel { Spacing = 5 };
         stack.Children.Add(header);
@@ -649,7 +625,7 @@ public sealed class MainWindow : Window
         );
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
-        var choose = SlabButton(LocBinding(nameof(LocalizationService.ChooseTarget)));
+        var choose = SlabButton(LabelBinding(nameof(Labels.ChooseTarget)));
         choose.Padding = new Thickness(10, 4);
         choose.FontSize = 12;
         choose.Click += OnChooseTargetClicked;
@@ -662,7 +638,7 @@ public sealed class MainWindow : Window
             IsVisibleProperty,
             new Binding(nameof(MainWindowViewModel.HasCustomObamifyTarget))
         );
-        clear.Bind(ToolTip.TipProperty, LocBinding(nameof(LocalizationService.ResetTargetTooltip)));
+        clear.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.ResetTargetTooltip)));
         clear.Bind(
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.ResetObamifyTargetCommand))
@@ -685,13 +661,13 @@ public sealed class MainWindow : Window
     {
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };
 
-        var landscape = SlabButton(LocBinding(nameof(LocalizationService.Landscape)));
+        var landscape = SlabButton(LabelBinding(nameof(Labels.Landscape)));
         landscape.HorizontalAlignment = HorizontalAlignment.Stretch;
         landscape.Click += (_, _) => ViewModel?.SetLandscapeCommand.Execute(false);
         RegisterActive(nameof(MainWindowViewModel.IsLandscape), vm => vm.IsLandscape, landscape);
         grid.Children.Add(landscape);
 
-        var portrait = SlabButton(LocBinding(nameof(LocalizationService.Portrait)));
+        var portrait = SlabButton(LabelBinding(nameof(Labels.Portrait)));
         portrait.HorizontalAlignment = HorizontalAlignment.Stretch;
         portrait.Click += (_, _) => ViewModel?.SetLandscapeCommand.Execute(true);
         RegisterActive(nameof(MainWindowViewModel.Portrait), vm => vm.Portrait, portrait);
@@ -713,7 +689,7 @@ public sealed class MainWindow : Window
         )[] options =
         [
             (
-                LocBinding(nameof(LocalizationService.Native)),
+                LabelBinding(nameof(Labels.Native)),
                 "native",
                 nameof(MainWindowViewModel.IsAspectNative),
                 vm => vm.IsAspectNative
@@ -743,7 +719,7 @@ public sealed class MainWindow : Window
     {
         var stack = new StackPanel { Spacing = 5 };
 
-        var spin = SlabButton(LocBinding(nameof(LocalizationService.SpinThatShit)));
+        var spin = SlabButton(LabelBinding(nameof(Labels.SpinThatShit)));
         spin.HorizontalAlignment = HorizontalAlignment.Stretch;
         spin.Padding = new Thickness(12, 5);
         spin.Bind(
@@ -760,7 +736,7 @@ public sealed class MainWindow : Window
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.ToggleObamifyCommand))
         );
-        obamify.Bind(ToolTip.TipProperty, LocBinding(nameof(LocalizationService.ObamifyTooltip)));
+        obamify.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.ObamifyTooltip)));
         RegisterActive(nameof(MainWindowViewModel.IsObamified), vm => vm.IsObamified, obamify);
         stack.Children.Add(obamify);
 
@@ -784,7 +760,7 @@ public sealed class MainWindow : Window
             BuildOptionColumn(
                 0,
                 0,
-                nameof(LocalizationService.Resolution),
+                nameof(Labels.Resolution),
                 nameof(MainWindowViewModel.ResolutionOptions),
                 nameof(MainWindowViewModel.SelectedResolution),
                 ItemLabel<PresetOption>(o => o.Label, trim: false)
@@ -795,7 +771,7 @@ public sealed class MainWindow : Window
             BuildOptionColumn(
                 0,
                 2,
-                nameof(LocalizationService.FrameRate),
+                nameof(Labels.FrameRate),
                 nameof(MainWindowViewModel.FpsOptions),
                 nameof(MainWindowViewModel.SelectedFps),
                 ItemLabel<IntOption>(o => o.Label, trim: false)
@@ -806,7 +782,7 @@ public sealed class MainWindow : Window
             BuildOptionColumn(
                 1,
                 0,
-                nameof(LocalizationService.Bitrate),
+                nameof(Labels.Bitrate),
                 nameof(MainWindowViewModel.BitrateOptions),
                 nameof(MainWindowViewModel.SelectedBitrate),
                 ItemLabel<IntOption>(o => o.Label, trim: false)
@@ -817,7 +793,7 @@ public sealed class MainWindow : Window
             BuildOptionColumn(
                 1,
                 2,
-                nameof(LocalizationService.Codec),
+                nameof(Labels.Codec),
                 nameof(MainWindowViewModel.CodecOptions),
                 nameof(MainWindowViewModel.SelectedCodec),
                 ItemLabel<PresetOption>(o => o.Label, trim: false)
@@ -852,7 +828,7 @@ public sealed class MainWindow : Window
     )
     {
         var label = new TextBlock { FontSize = 12 };
-        label.Bind(TextBlock.TextProperty, LocBinding(labelKey));
+        label.Bind(TextBlock.TextProperty, LabelBinding(labelKey));
         label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
         var combo = new ComboBox
@@ -882,7 +858,7 @@ public sealed class MainWindow : Window
         backdrop.PointerPressed += OnHelpBackdropPressed;
 
         var title = new TextBlock { FontSize = 18, FontWeight = FontWeight.Bold };
-        title.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.Shortcuts)));
+        title.Bind(TextBlock.TextProperty, LabelBinding(nameof(Labels.Shortcuts)));
 
         var rows = new ItemsControl();
         rows.Bind(
@@ -920,7 +896,7 @@ public sealed class MainWindow : Window
         );
 
         var credit = new TextBlock { FontSize = 11 };
-        credit.Bind(TextBlock.TextProperty, LocBinding(nameof(LocalizationService.ObamifyCredit)));
+        credit.Bind(TextBlock.TextProperty, LabelBinding(nameof(Labels.ObamifyCredit)));
         credit.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
 
         var cardStack = new StackPanel { Spacing = 10 };
@@ -963,13 +939,13 @@ public sealed class MainWindow : Window
         return button;
     }
 
-    private static Binding LocBinding(string key) =>
-        new($"{nameof(MainWindowViewModel.Loc)}.{key}");
+    private static Binding LabelBinding(string key) =>
+        new($"{nameof(MainWindowViewModel.Labels)}.{key}");
 
     private TextBlock SectionHeader(string key)
     {
         var text = new TextBlock { FontSize = 13, FontWeight = FontWeight.Bold };
-        text.Bind(TextBlock.TextProperty, LocBinding(key));
+        text.Bind(TextBlock.TextProperty, LabelBinding(key));
         text.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
         return text;
     }
@@ -977,7 +953,7 @@ public sealed class MainWindow : Window
     private TextBlock InlineLabel(string key)
     {
         var text = new TextBlock { FontSize = 12 };
-        text.Bind(TextBlock.TextProperty, LocBinding(key));
+        text.Bind(TextBlock.TextProperty, LabelBinding(key));
         text.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
         return text;
     }
@@ -985,7 +961,7 @@ public sealed class MainWindow : Window
     private Grid BuildLabeledValue(string labelKey, string valuePath)
     {
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.TextProperty, LocBinding(labelKey));
+        label.Bind(TextBlock.TextProperty, LabelBinding(labelKey));
 
         var value = new TextBlock
         {
@@ -1009,7 +985,7 @@ public sealed class MainWindow : Window
     private static Grid BuildToggleRow(string labelKey, string path)
     {
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.TextProperty, LocBinding(labelKey));
+        label.Bind(TextBlock.TextProperty, LabelBinding(labelKey));
 
         var toggle = new ToggleSwitch
         {
@@ -1205,11 +1181,11 @@ public sealed class MainWindow : Window
         IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(
             new FilePickerOpenOptions
             {
-                Title = vm.Loc["Select Obamify Target Image"],
+                Title = vm.Labels.SelectObamifyTargetImage,
                 AllowMultiple = false,
                 FileTypeFilter =
                 [
-                    new FilePickerFileType(vm.Loc["Image Files"])
+                    new FilePickerFileType(vm.Labels.ImageFiles)
                     {
                         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"],
                     },
@@ -1234,7 +1210,7 @@ public sealed class MainWindow : Window
             return;
         }
 
-        var dialog = new TargetCropDialog(bitmap, vm.Loc);
+        var dialog = new TargetCropDialog(bitmap, vm.Labels);
         ObamifyTarget? target = await dialog.ShowDialog<ObamifyTarget?>(this);
         if (target is not null)
             vm.SetCustomObamifyTarget(target, file.Name);

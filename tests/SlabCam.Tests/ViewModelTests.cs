@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.RegularExpressions;
 using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
@@ -12,7 +11,7 @@ using Xunit;
 
 namespace SlabCam.Tests;
 
-public sealed partial class ViewModelAndLocalizationTests
+public sealed class ViewModelTests
 {
     private sealed class FakeDiscoveryService : IAdbDiscoveryService
     {
@@ -63,12 +62,6 @@ public sealed partial class ViewModelAndLocalizationTests
         public void Dispose() => Close();
     }
 
-    [GeneratedRegex(@"_loc(?:\.Format)?\[?\(?""([^""]+)""")]
-    private static partial Regex CSharpLocRegex();
-
-    [GeneratedRegex(@"%L?[1-9][0-9]?")]
-    private static partial Regex PlaceholderRegex();
-
     [Fact]
     public void ViewModelPresetsZoomStabilityCropAndSpinGuard()
     {
@@ -83,7 +76,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -146,7 +139,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -173,7 +166,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -205,110 +198,16 @@ public sealed partial class ViewModelAndLocalizationTests
     }
 
     [Fact]
-    public void EmbeddedCatalogsMatchSourcesAndDanishParity()
+    public void LabelsAreAllNonEmpty()
     {
-        IReadOnlyDictionary<string, string> en = LocalizationService.LoadEmbeddedCatalog("en");
-        IReadOnlyDictionary<string, string> da = LocalizationService.LoadEmbeddedCatalog("da");
-
-        Assert.NotEmpty(en);
-        Assert.Equal(en.Count, da.Count);
-
-        foreach (KeyValuePair<string, string> kv in en)
+        var labels = new Labels();
+        foreach (var property in typeof(Labels).GetProperties())
         {
-            Assert.Equal(kv.Key, kv.Value);
-            Assert.True(
-                da.TryGetValue(kv.Key, out string? translated)
-                    && !string.IsNullOrWhiteSpace(translated),
-                $"Missing Danish translation for '{kv.Key}'"
+            string? value = property.GetValue(labels) as string;
+            Assert.False(
+                string.IsNullOrWhiteSpace(value),
+                $"Empty Labels.{property.Name}"
             );
-
-            string[] enPlaceholders = PlaceholderRegex()
-                .Matches(kv.Key)
-                .Select(m => m.Value)
-                .Order()
-                .ToArray();
-            string[] daPlaceholders = PlaceholderRegex()
-                .Matches(translated)
-                .Select(m => m.Value)
-                .Order()
-                .ToArray();
-            Assert.Equal(enPlaceholders, daPlaceholders);
-        }
-
-        string appDir = Path.GetFullPath(
-            Path.Combine(AppContext.BaseDirectory, "../../../../../src/SlabCam")
-        );
-        if (Directory.Exists(appDir))
-        {
-            HashSet<string> referencedKeys = new(StringComparer.Ordinal);
-            foreach (string file in Directory.GetFiles(appDir, "*.cs", SearchOption.AllDirectories))
-            {
-                string content = File.ReadAllText(file);
-                foreach (Match m in CSharpLocRegex().Matches(content))
-                    referencedKeys.Add(m.Groups[1].Value);
-            }
-
-            foreach (string key in referencedKeys)
-                Assert.True(en.ContainsKey(key), $"Missing key '{key}' from en.json");
-
-            // Also verify LocalizationService strongly-typed XAML properties resolve cleanly.
-            foreach (
-                string propName in new[]
-                {
-                    nameof(LocalizationService.AppTitle),
-                    nameof(LocalizationService.Cropped),
-                    nameof(LocalizationService.Spinning),
-                    nameof(LocalizationService.Uw),
-                    nameof(LocalizationService.Tele),
-                    nameof(LocalizationService.LockCropRatio),
-                    nameof(LocalizationService.ResetCrop),
-                    nameof(LocalizationService.DeviceAndCamera),
-                    nameof(LocalizationService.NoPhoneDetected),
-                    nameof(LocalizationService.Refresh),
-                    nameof(LocalizationService.DefaultBack),
-                    nameof(LocalizationService.LiveControls),
-                    nameof(LocalizationService.Instant),
-                    nameof(LocalizationService.Zoom),
-                    nameof(LocalizationService.Torch),
-                    nameof(LocalizationService.Mirror),
-                    nameof(LocalizationService.Flip180),
-                    nameof(LocalizationService.SpinThatShit),
-                    nameof(LocalizationService.Obamified),
-                    nameof(LocalizationService.ObamifyTooltip),
-                    nameof(LocalizationService.ObamifyCredit),
-                    nameof(LocalizationService.ObamaStrength),
-                    nameof(LocalizationService.ObamaStrengthTooltip),
-                    nameof(LocalizationService.ChooseTarget),
-                    nameof(LocalizationService.ResetTargetTooltip),
-                    nameof(LocalizationService.CropTargetTitle),
-                    nameof(LocalizationService.CropTargetHint),
-                    nameof(LocalizationService.Reset),
-                    nameof(LocalizationService.Cancel),
-                    nameof(LocalizationService.UseTarget),
-                    nameof(LocalizationService.VideoOutput),
-                    nameof(LocalizationService.Orientation),
-                    nameof(LocalizationService.Landscape),
-                    nameof(LocalizationService.Portrait),
-                    nameof(LocalizationService.AspectRatio),
-                    nameof(LocalizationService.Native),
-                    nameof(LocalizationService.Resolution),
-                    nameof(LocalizationService.FrameRate),
-                    nameof(LocalizationService.Bitrate),
-                    nameof(LocalizationService.Codec),
-                    nameof(LocalizationService.FunEffects),
-                    nameof(LocalizationService.Shortcuts),
-                }
-            )
-            {
-                var loc = new LocalizationService("en");
-                string? val =
-                    typeof(LocalizationService).GetProperty(propName)?.GetValue(loc) as string;
-                Assert.False(string.IsNullOrEmpty(val), $"Empty LocalizationService.{propName}");
-                Assert.True(
-                    en.ContainsKey(val!),
-                    $"Property {propName} value '{val}' missing from en.json"
-                );
-            }
         }
     }
 
@@ -318,7 +217,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -364,7 +263,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -403,7 +302,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -462,7 +361,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             new FakeDiscoveryService(),
             new FakeVirtualCameraSetup(),
@@ -555,7 +454,7 @@ public sealed partial class ViewModelAndLocalizationTests
         var obamify = new ObamifyEffect();
         var spin = new SpinThatShitEffect();
         var pipeline = new EffectPipeline([obamify, spin]);
-        var loc = new LocalizationService("en");
+        var loc = new Labels();
         using var vm = new MainWindowViewModel(
             fakeDiscovery,
             new FakeVirtualCameraSetup(),
