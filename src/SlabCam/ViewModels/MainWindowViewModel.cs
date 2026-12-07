@@ -506,18 +506,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         IsStarting = true;
-        (bool ok, string devPath, string? err) = await _virtualSetup.EnsureVirtualDeviceAsync();
+        VirtualDeviceResult setupResult = await _virtualSetup.EnsureVirtualDeviceAsync();
         if (!IsStarting)
             return;
 
-        if (!ok || string.IsNullOrEmpty(devPath))
+        switch (setupResult)
         {
-            IsStarting = false;
-            ErrorText = err ?? "Failed to prepare virtual camera device.";
-            return;
+            case VirtualDeviceReady(var devPath):
+                VirtualDevice = devPath;
+                break;
+            case VirtualDeviceError(var message):
+                IsStarting = false;
+                ErrorText = message;
+                return;
         }
 
-        VirtualDevice = devPath;
         PushLiveTransform();
 
         int mbps = VideoPresets.ResolveBitrateMbps(

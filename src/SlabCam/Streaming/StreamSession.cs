@@ -512,17 +512,10 @@ public sealed partial class StreamSession : IAsyncDisposable
                     {
                         double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
                         if (
-                            !_videoSink.Open(
-                                config.VirtualDevice,
-                                w,
-                                h,
-                                sinkFps,
-                                out string? sinkErr
-                            )
+                            _videoSink.Open(config.VirtualDevice, w, h, sinkFps)
+                            is SinkOpenError sinkErr
                         )
-                            throw new InvalidOperationException(
-                                sinkErr ?? "Failed to open virtual camera sink."
-                            );
+                            throw new InvalidOperationException(sinkErr.Message);
 
                         _openSinkDims = new FrameDimensions(w, h);
                         _openSinkDevice = config.VirtualDevice;

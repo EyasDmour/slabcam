@@ -162,10 +162,9 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         }
     }
 
-    public unsafe bool Open(string devicePath, int width, int height, double fps, out string? error)
+    public unsafe SinkOpenResult Open(string devicePath, int width, int height, double fps)
     {
         Close();
-        error = null;
 
         if (
             width <= 0
@@ -177,13 +176,13 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
             || VirtualCamProtocol.Nv12ByteSize(width, height) > VirtualCamProtocol.SlotStrideBytes
         )
         {
-            error =
-                $"Invalid video dimensions: {width}x{height} (max {VirtualCamProtocol.MaxFrameWidth}x{VirtualCamProtocol.MaxFrameHeight})";
-            return false;
+            return new SinkOpenError(
+                $"Invalid video dimensions: {width}x{height} (max {VirtualCamProtocol.MaxFrameWidth}x{VirtualCamProtocol.MaxFrameHeight})"
+            );
         }
 
-        if (!EnsureVirtualCameraStarted(out error))
-            return false;
+        if (!EnsureVirtualCameraStarted(out string? startErr))
+            return new SinkOpenError(startErr ?? "Could not start Windows Virtual Camera.");
 
         try
         {
@@ -217,9 +216,9 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
         catch (Exception ex)
         {
             Close();
-            error =
-                $"Failed to open SlabCam shared frame buffer ({VirtualCamProtocol.SharedFramePath}): {ex.Message}";
-            return false;
+            return new SinkOpenError(
+                $"Failed to open SlabCam shared frame buffer ({VirtualCamProtocol.SharedFramePath}): {ex.Message}"
+            );
         }
 
         _header = (VirtualCamSharedHeader*)_basePtr;
@@ -251,7 +250,7 @@ public sealed partial class WindowsMfVirtualCamSink : IVideoSink
             ? VirtualCamProtocol.FriendlyName
             : devicePath;
 
-        return true;
+        return new SinkOpened();
     }
 
     public unsafe bool WriteFrame(ReadOnlySpan<byte> yuv420)

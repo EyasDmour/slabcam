@@ -135,22 +135,17 @@ public sealed partial class V4l2VideoSink : IVideoSink
         return false;
     }
 
-    public unsafe bool Open(string devicePath, int width, int height, double fps, out string? error)
+    public unsafe SinkOpenResult Open(string devicePath, int width, int height, double fps)
     {
         Close();
-        error = null;
         if (width <= 0 || height <= 0)
-        {
-            error = $"Invalid video dimensions: {width}x{height}";
-            return false;
-        }
+            return new SinkOpenError($"Invalid video dimensions: {width}x{height}");
 
         int fd = SysOpen(devicePath, O_RDWR | O_CLOEXEC);
         if (fd < 0)
         {
             int err = Marshal.GetLastPInvokeError();
-            error = $"Cannot open {devicePath}: errno {err}";
-            return false;
+            return new SinkOpenError($"Cannot open {devicePath}: errno {err}");
         }
 
         V4l2Abi.V4l2Format fmt = default;
@@ -166,18 +161,18 @@ public sealed partial class V4l2VideoSink : IVideoSink
         {
             int err = Marshal.GetLastPInvokeError();
             SysClose(fd);
-            error =
+            return new SinkOpenError(
                 err == EBUSY
                     ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
-                    : $"Failed to configure {devicePath} ({width}x{height}): errno {err}";
-            return false;
+                    : $"Failed to configure {devicePath} ({width}x{height}): errno {err}"
+            );
         }
 
         _fd = fd;
         _writeFailureLogged = false;
         DevicePath = devicePath;
 
-        return true;
+        return new SinkOpened();
     }
 
     public unsafe bool WriteFrame(ReadOnlySpan<byte> yuv420)

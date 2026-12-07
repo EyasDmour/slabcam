@@ -40,9 +40,8 @@ public sealed partial class ViewModelAndLocalizationTests
     {
         public string FindVirtualDevice() => "/dev/video2";
 
-        public Task<(bool Success, string DevicePath, string? Error)> EnsureVirtualDeviceAsync(
-            CancellationToken ct = default
-        ) => Task.FromResult((true, "/dev/video2", (string?)null));
+        public Task<VirtualDeviceResult> EnsureVirtualDeviceAsync(CancellationToken ct = default) =>
+            Task.FromResult<VirtualDeviceResult>(new VirtualDeviceReady("/dev/video2"));
     }
 
     private sealed class NullSink : IVideoSink
@@ -50,12 +49,11 @@ public sealed partial class ViewModelAndLocalizationTests
         public bool IsOpen { get; private set; }
         public string DevicePath { get; private set; } = string.Empty;
 
-        public bool Open(string devicePath, int width, int height, double fps, out string? error)
+        public SinkOpenResult Open(string devicePath, int width, int height, double fps)
         {
-            error = null;
             IsOpen = true;
             DevicePath = devicePath;
-            return true;
+            return new SinkOpened();
         }
 
         public bool WriteFrame(ReadOnlySpan<byte> yuv420) => true;
