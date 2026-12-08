@@ -56,7 +56,7 @@ jobs:
       - name: Run unit tests
         run: dotnet test tests/SlabCam.Tests/SlabCam.Tests.csproj -c Release --verbosity normal
 
-      - name: Build Windows x64 portable zip, verify COM exports & build Inno Setup installer
+      - name: Build Windows x64 portable zip & verify COM exports
         shell: pwsh
         run: |
           $tag = "${{ inputs.tag || github.ref_name }}"
@@ -91,30 +91,10 @@ jobs:
             Write-Warning "dumpbin.exe not found; skipping PE export table check."
           }
 
-          $isccCandidates = @(
-            (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
-
-          if (-not $isccCandidates) {
-            choco install innosetup --no-progress -y
-            $isccCandidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")
-          }
-
-          $iscc = $isccCandidates[0]
-          Write-Host "==> Building Windows installer with $iscc..."
-          & $iscc "/DMyAppVersion=$numericVersion" "/DMyAppDisplayVersion=$displayVersion" "packaging\windows\slabcam.iss"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Inno Setup failed with exit code $LASTEXITCODE."
-          }
-
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: |
-            dist/SlabCam-Setup-win64.exe
-            dist/slabcam-win64.zip
+          path: dist/slabcam-win64.zip
           if-no-files-found: error
 
   publish-release:
@@ -140,7 +120,7 @@ jobs:
       - name: Generate SHA256SUMS.txt
         run: |
           cd release-staging
-          sha256sum SlabCam-Setup-win64.exe slabcam-win64.zip slabcam-linux-x64.tar.gz > SHA256SUMS.txt
+          sha256sum slabcam-win64.zip slabcam-linux-x64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -151,7 +131,6 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
           files: |
-            release-staging/SlabCam-Setup-win64.exe
             release-staging/slabcam-win64.zip
             release-staging/slabcam-linux-x64.tar.gz
             release-staging/SHA256SUMS.txt
@@ -160,13 +139,8 @@ jobs:
 
             | Platform | Download | Notes |
             | --- | --- | --- |
-            | **Windows 11 (x64 Installer)** | **`SlabCam-Setup-win64.exe`** | Recommended. Automatically registers SlabCam's native Windows 11 Media Foundation virtual camera (`"SlabCam"`), adds Start Menu shortcut & uninstaller. |
             | **Windows 11 (x64 Portable)** | **`slabcam-win64.zip`** | Unzip anywhere and launch `slabcam.exe` — prompts once (UAC) on first Start to register `"SlabCam"` virtual camera. |
             | **Linux (x86_64)** | **`slabcam-linux-x64.tar.gz`** | Extract and run `./slabcam` directly, or run `./install.sh` to add to your desktop app launcher & `~/.local/bin`. |
-
-            > **Diagnostics & Logs (Windows 11):**
-            > - Per-process verbose logs for both `slabcam.exe` and `SlabCam.VirtualCam.dll` (inside Windows Camera Frame Server) are written to `C:\ProgramData\SlabCam\logs\`.
-            > - Run **`Collect-SlabCam-Logs.cmd`** (or **Start Menu -> Collect SlabCam Logs**, or `slabcam.exe --collect-logs`) to bundle all logs + registry/ACL/FrameServer status into `Desktop\SlabCam-Diagnostics-*.zip`.
 
             > **Platform notes:**
             > - **Windows 11 (Build 22000+):** Uses Windows 11's native userspace `MFCreateVirtualCamera` API — **no OBS Studio required**, and `"SlabCam"` is visible to Windows Camera, Teams, Discord, Chrome/Edge/Firefox, Zoom, OBS, and DirectShow apps. *(Windows 10 support can be added later via a standalone DirectShow filter such as `tshino/softcam`/`UnityCapture` or by restoring OBS as a Windows 10 fallback.)*

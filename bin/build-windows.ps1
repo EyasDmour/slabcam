@@ -136,10 +136,8 @@ Copy-Item -LiteralPath (Join-Path $root 'THIRD-PARTY-NOTICES.md') -Destination (
 
 $regCmd = "@echo off`r`npowershell -NoProfile -Command ""Start-Process -FilePath '%~dp0slabcam.exe' -ArgumentList '--register-vcam' -Verb RunAs -Wait""`r`n"
 $unregCmd = "@echo off`r`npowershell -NoProfile -Command ""Start-Process -FilePath '%~dp0slabcam.exe' -ArgumentList '--unregister-vcam' -Verb RunAs -Wait""`r`n"
-$collectCmd = "@echo off`r`n""%~dp0slabcam.exe"" --collect-logs`r`necho.`r`npause`r`n"
 [System.IO.File]::WriteAllText((Join-Path $stageDir 'Register-SlabCam-VirtualCam.cmd'), $regCmd, [System.Text.UTF8Encoding]::new($false))
 [System.IO.File]::WriteAllText((Join-Path $stageDir 'Unregister-SlabCam-VirtualCam.cmd'), $unregCmd, [System.Text.UTF8Encoding]::new($false))
-[System.IO.File]::WriteAllText((Join-Path $stageDir 'Collect-SlabCam-Logs.cmd'), $collectCmd, [System.Text.UTF8Encoding]::new($false))
 
 $readmeText = @'
 SlabCam for Windows 11
@@ -150,12 +148,11 @@ Media Foundation virtual camera ("SlabCam") visible to Windows Camera, Teams,
 Discord, Chrome, Edge, Firefox, Zoom, OBS, and DirectShow apps.
 
 1. One-time Virtual Camera Registration (Windows 11 Build 22000+):
-   - If you used SlabCam-Setup-win64.exe, this is ALREADY done automatically.
-   - If you are using this portable zip, simply launch `slabcam.exe` and click
-     Start — SlabCam will prompt once (UAC) to install `SlabCam.VirtualCam.dll`
-     into `C:\Program Files\Common Files\SlabCam\` and register it.
-     (You can also run `Register-SlabCam-VirtualCam.cmd` or
-     `Unregister-SlabCam-VirtualCam.cmd` manually.)
+   Simply launch `slabcam.exe` and click Start — SlabCam will prompt once
+   (UAC) to install `SlabCam.VirtualCam.dll` into
+   `C:\Program Files\Common Files\SlabCam\` and register it.
+   (You can also run `Register-SlabCam-VirtualCam.cmd` or
+   `Unregister-SlabCam-VirtualCam.cmd` manually.)
 
 2. Phone Setup (Android 12+):
    - Enable Developer Options -> USB debugging (or Wireless debugging).

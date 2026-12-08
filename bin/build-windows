@@ -73,7 +73,7 @@ Discord, Chrome, Edge, Firefox, Zoom, OBS, and DirectShow apps.
 
 1. One-time Virtual Camera Registration (Windows 11 Build 22000+):
    Launch `slabcam.exe` and click Start (prompts once via UAC to register
-   `SlabCam.VirtualCam.dll`), or install using `SlabCam-Setup-win64.exe`.
+   `SlabCam.VirtualCam.dll`).
 
 2. Phone Setup (Android 12+):
    - Enable Developer Options -> USB debugging (or Wireless debugging).

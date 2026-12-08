@@ -8,9 +8,7 @@ Prebuilt releases on [**GitHub Releases**](https://github.com/EyasDmour/slabcam/
 
 ### Windows 11 (x64, Build 22000+)
 
-Download from [**Releases**](https://github.com/EyasDmour/slabcam/releases):
-- **Installer (recommended):** Run **`SlabCam-Setup-win64.exe`** — automatically installs and registers SlabCam's native Windows 11 Media Foundation virtual camera (`"SlabCam"`), adds a Start Menu shortcut, and provides a clean uninstaller.
-- **Portable:** Extract **`slabcam-win64.zip`** anywhere and launch **`slabcam.exe`** — on first **Start**, SlabCam prompts once (UAC) to register `"SlabCam"` with the Windows Camera Frame Server.
+Download **`slabcam-win64.zip`** from [**Releases**](https://github.com/EyasDmour/slabcam/releases), extract anywhere, and launch **`slabcam.exe`** — on first **Start**, SlabCam prompts once (UAC) to register `"SlabCam"` with the Windows Camera Frame Server.
 
 Select **`SlabCam`** in Windows Camera, Discord, Zoom, Microsoft Teams, OBS, or any browser.
 
