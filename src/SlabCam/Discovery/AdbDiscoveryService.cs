@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using SlabCam.Models;
 using SlabCam.Platform;
-using SlabCam.Sinks;
 
 namespace SlabCam.Discovery;
 

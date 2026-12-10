@@ -14,6 +14,7 @@ $vcamStageDir = Join-Path $distDir 'slabcam-vcam-win64'
 $toolsDir = Join-Path $stageDir 'tools'
 $zipPath = Join-Path $distDir 'slabcam-win64.zip'
 $cacheDir = Join-Path ([System.IO.Path]::GetTempPath()) 'slabcam-win-cache'
+$vcamProj = Join-Path $root "src/SlabCam.VirtualCam/SlabCam.VirtualCam.csproj"
 
 $scrcpyUrl = 'https://github.com/Genymobile/scrcpy/releases/download/v5.0.1/scrcpy-win64-v5.0.1.zip'
 $ffmpegUrl = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
@@ -50,11 +51,9 @@ if ($LASTEXITCODE -ne 0) {
 Get-ChildItem -Path $stageDir -Filter '*.pdb' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
 Write-Host "==> Publishing NativeAOT SlabCam.VirtualCam.dll (Windows 11 Media Foundation COM source)..."
-& dotnet publish $appProj `
+& dotnet publish $vcamProj `
     -c Release `
     -r win-x64 `
-    -p:SlabCamTarget=VirtualCam `
-    -p:NativeLib=Shared `
     "-p:Version=$numericVersion" `
     "-p:InformationalVersion=$rawVersion" `
     -p:DebugType=None `

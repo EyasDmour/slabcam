@@ -8,54 +8,22 @@ namespace SlabCam.VirtualCam.Hosting;
 /// </summary>
 public static partial class ComHosting
 {
-    private static readonly nint HkeyLocalMachine = unchecked((nint)0x80000002);
+    private static readonly nint HkeyLocalMachine = new(unchecked((int)0x80000002));
+
+    // Access rights bitmask: the permissions you're asking for when opening the key
     private const uint KeyWrite = 0x20006;
+
+    // A type tag meaning "this registry value is a string"
     private const uint RegSz = 1;
+
+    // A flag telling GetModuleHandleExW "the thing I'm passing is an address inside a module, not a name"
     private const uint GetModuleHandleExFlagFromAddress = 0x00000004;
+
+    // A flag meaning "don't bump the module's reference count"
     private const uint GetModuleHandleExFlagUnchangedRefCount = 0x00000002;
-    private static int s_canUnloadLogCount;
 
-    [UnmanagedCallersOnly(EntryPoint = nameof(DllRegisterServer))]
-    public static uint DllRegisterServer() => WrapErrors(nameof(DllRegisterServer), RegisterServer);
-
-    [UnmanagedCallersOnly(EntryPoint = nameof(DllUnregisterServer))]
-    public static uint DllUnregisterServer() =>
-        WrapErrors(nameof(DllUnregisterServer), UnregisterServer);
-
-    [UnmanagedCallersOnly(EntryPoint = nameof(DllCanUnloadNow))]
-    public static uint DllCanUnloadNow()
-    {
-        int count = Interlocked.Increment(ref s_canUnloadLogCount);
-
-        return (uint)Constants.S_FALSE;
-    }
-
-    [UnmanagedCallersOnly(EntryPoint = nameof(DllGetClassObject))]
-    public static unsafe uint DllGetClassObject(nint rclsid, nint riid, nint ppv) =>
-        WrapErrors(nameof(DllGetClassObject), () =>
-        {
-            if (rclsid == 0 || riid == 0 || ppv == 0)
-            {
-                return Constants.E_POINTER;
-            }
-
-            *(nint*)ppv = 0;
-            Guid clsid = *(Guid*)rclsid;
-            Guid iid = *(Guid*)riid;
-
-            if (clsid != VirtualCamProtocol.ClsidGuid || iid != typeof(IClassFactory).GUID)
-            {
-                return Constants.CLASS_E_CLASSNOTAVAILABLE;
-            }
-
-            var factory = new ClassFactory();
-            nint unk = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(factory, iid);
-            *(nint*)ppv = unk;
-            HRESULT hr = unk == 0 ? Constants.E_NOINTERFACE : Constants.S_OK;
-            return hr;
-        });
-
-    private static uint WrapErrors(string op, Func<HRESULT> action)
+    // Helper function to keep errors from escaping to native code
+    private static uint WrapErrors(Func<HRESULT> action)
     {
         try
         {
@@ -72,12 +40,54 @@ public static partial class ComHosting
         }
     }
 
+    [UnmanagedCallersOnly(EntryPoint = nameof(DllRegisterServer))]
+    public static uint DllRegisterServer() => WrapErrors(RegisterServer);
+
+    [UnmanagedCallersOnly(EntryPoint = nameof(DllUnregisterServer))]
+    public static uint DllUnregisterServer() => WrapErrors(UnregisterServer);
+
+    [UnmanagedCallersOnly(EntryPoint = nameof(DllCanUnloadNow))]
+    public static uint DllCanUnloadNow() => (uint)Constants.S_FALSE;
+
+    [UnmanagedCallersOnly(EntryPoint = nameof(DllGetClassObject))]
+    public static unsafe uint DllGetClassObject(
+        Guid* requestedClassId,
+        Guid* requestedInterfaceId,
+        nint* interfaceOut // ppv
+    )
+    {
+        try
+        {
+            if (requestedClassId == null || requestedInterfaceId == null || interfaceOut == null)
+                return (uint)Constants.E_POINTER;
+
+            *interfaceOut = 0;
+
+            if (*requestedClassId != VirtualCamProtocol.ClsidGuid)
+                return (uint)Constants.CLASS_E_CLASSNOTAVAILABLE;
+
+            nint unk = DirectN.Extensions.Com.ComObject.GetOrCreateComInstance(
+                new ClassFactory(),
+                *requestedInterfaceId
+            );
+            if (unk == 0)
+                return (uint)Constants.E_NOINTERFACE;
+
+            *interfaceOut = unk;
+            return (uint)Constants.S_OK;
+        }
+        catch (Exception ex)
+        {
+            return (uint)ex.HResult;
+        }
+    }
+
     private static HRESULT RegisterServer()
     {
         string dllPath = GetCurrentModulePath();
         string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}\InprocServer32";
 
-        int rc = RegCreateKeyExW(
+        int returnCode = RegCreateKeyExW(
             HkeyLocalMachine,
             subKey,
             0,
@@ -88,23 +98,23 @@ public static partial class ComHosting
             out nint key,
             out _
         );
-        if (rc != 0)
+        if (returnCode != 0)
         {
-            return HRESULT.FromWin32((WIN32_ERROR)rc);
+            return HRESULT.FromWin32((WIN32_ERROR)returnCode);
         }
 
         try
         {
-            rc = SetRegSz(key, null, dllPath);
-            if (rc != 0)
+            returnCode = SetRegSz(key, null, dllPath);
+            if (returnCode != 0)
             {
-                return HRESULT.FromWin32((WIN32_ERROR)rc);
+                return HRESULT.FromWin32((WIN32_ERROR)returnCode);
             }
 
-            rc = SetRegSz(key, "ThreadingModel", "Both");
-            if (rc != 0)
+            returnCode = SetRegSz(key, "ThreadingModel", "Both");
+            if (returnCode != 0)
             {
-                return HRESULT.FromWin32((WIN32_ERROR)rc);
+                return HRESULT.FromWin32((WIN32_ERROR)returnCode);
             }
         }
         finally
@@ -118,10 +128,10 @@ public static partial class ComHosting
     private static HRESULT UnregisterServer()
     {
         string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}";
-        int rc = RegDeleteTreeW(HkeyLocalMachine, subKey);
-        if (rc != 0 && rc != 2)
+        int returnCode = RegDeleteTreeW(HkeyLocalMachine, subKey);
+        if (returnCode != 0 && returnCode != 2)
         {
-            return HRESULT.FromWin32((WIN32_ERROR)rc);
+            return HRESULT.FromWin32((WIN32_ERROR)returnCode);
         }
 
         return Constants.S_OK;
