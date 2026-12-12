@@ -1,6 +1,6 @@
 # SlabCam
 
-Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows 11 (`Media Foundation Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 10 / C# 14** and **Avalonia 12**.
+Turn any Android 12+ phone into a low-latency **Linux (`v4l2loopback`)** or **Windows 11 (`Media Foundation Virtual Camera`)** webcam over USB or wireless ADB — written in **.NET 11 / C# 14** and **Avalonia 12**.
 
 ## Download & Install
 
