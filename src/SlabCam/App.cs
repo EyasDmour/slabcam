@@ -15,6 +15,7 @@ using Microsoft.Extensions.Hosting;
 using SlabCam.Discovery;
 using SlabCam.Effects;
 using SlabCam.Models;
+using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.ViewModels;
 using SlabCam.Views;
@@ -183,6 +184,7 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        var settingsStore = new SlabCamSettingsStore();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(
             new HostApplicationBuilderSettings { ContentRootPath = AppContext.BaseDirectory }
         );
@@ -211,7 +213,8 @@ public sealed class App : Application
                 else
                     Dispatcher.UIThread.Post(action);
             },
-            autoProbe: true
+            autoProbe: true,
+            initialSettings: settingsStore.Load()
         ));
 
         _host = builder.Build();
@@ -224,6 +227,8 @@ public sealed class App : Application
             desktop.MainWindow = window;
             desktop.Exit += (_, _) =>
             {
+                settingsStore.TrySave(vm.CaptureSettings());
+
                 if (OperatingSystem.IsWindows())
                     WindowsMfVirtualCamSink.ShutdownVirtualCamera();
                 _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();

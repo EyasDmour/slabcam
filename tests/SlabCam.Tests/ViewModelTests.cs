@@ -507,4 +507,80 @@ public sealed class ViewModelTests
         Assert.Equal("1", vm.SelectedCamera?.Id);
         Assert.Equal(cameraCallsBeforeRefresh, fakeDiscovery.ListCamerasCalls);
     }
+
+    [Fact]
+    public async Task InitialSettingsRestoreAndCaptureAcrossCameraDiscovery()
+    {
+        CameraInfo backCamera = new(
+            "0",
+            "back",
+            "4000x3000",
+            0.6,
+            30.0,
+            "Back",
+            SupportedSizes: [new FrameDimensions(1920, 1080)],
+            SupportedFps: [30, 60]
+        );
+        CameraInfo frontCamera = new(
+            "1",
+            "front",
+            "1920x1920",
+            1.0,
+            10.0,
+            "Front",
+            SupportedSizes: [new FrameDimensions(1920, 1920)],
+            SupportedFps: [30, 60, 240]
+        );
+        var phone = new DeviceInfo("USB123", "device", "Pixel", false, "Pixel (USB)");
+        var discovery = new FakeDiscoveryService
+        {
+            DevicesToReturn = [phone],
+            CamerasToReturn = [backCamera, frontCamera],
+        };
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var pipeline = new EffectPipeline([obamify, spin]);
+        var initialSettings = new SlabCamSettings(
+            AspectRatio: "1:1",
+            ResolutionPreset: "1920x1920",
+            TargetFps: 240,
+            BitrateMbps: 24,
+            VideoCodec: "av1",
+            Decoder: DecoderBackend.Cuda,
+            CameraFacing: "front",
+            Portrait: true,
+            Mirror: true,
+            Flip180: true,
+            Torch: true,
+            Zoom: 2.5,
+            Crop: new CropRect(0.1, 0.2, 0.5, 0.6),
+            CropLockAspect: false
+        );
+
+        using var vm = new MainWindowViewModel(
+            discovery,
+            new FakeVirtualCameraSetup(),
+            pipeline,
+            spin,
+            obamify,
+            new Labels(),
+            new NullSink(),
+            autoProbe: true,
+            initialSettings: initialSettings
+        );
+
+        Assert.Equal("1920x1920", vm.ResolutionPreset);
+        await vm.RefreshDevicesAsync();
+
+        Assert.Equal("front", vm.SelectedCameraFacing);
+        Assert.Equal("1", vm.SelectedCamera?.Id);
+        Assert.Equal("1:1", vm.AspectRatio);
+        Assert.Equal("1920x1920", vm.ResolutionPreset);
+        Assert.Equal(240, vm.TargetFps);
+        Assert.Equal("av1", vm.VideoCodec);
+        Assert.Equal(DecoderBackend.Cuda, vm.Decoder);
+        Assert.Equal(2.5, vm.Zoom, 3);
+
+        Assert.Equal(initialSettings, vm.CaptureSettings());
+    }
 }

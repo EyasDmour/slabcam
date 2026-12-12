@@ -55,7 +55,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Labels labels,
         IVideoSink? sink = null,
         Action<Action>? dispatchToUi = null,
-        bool autoProbe = true
+        bool autoProbe = true,
+        SlabCamSettings? initialSettings = null
     )
     {
         _discovery = discovery;
@@ -90,6 +91,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _spinEffect.ActiveChanged += active => _dispatch(() => IsSpinning = active);
         _obamifyEffect.ActiveChanged += active => _dispatch(() => IsObamified = active);
 
+        ApplyInitialSettings(initialSettings ?? new SlabCamSettings());
         VirtualDevice = _virtualSetup.FindVirtualDevice();
         RebuildOptions();
 
@@ -479,6 +481,52 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void ResetCrop() => SetCrop(0.0, 0.0, 1.0, 1.0);
 
+    internal SlabCamSettings CaptureSettings() =>
+        new SlabCamSettings(
+            AspectRatio,
+            ResolutionPreset,
+            TargetFps,
+            BitrateMbps,
+            VideoCodec,
+            Decoder,
+            SelectedCameraFacing,
+            Portrait,
+            Mirror,
+            Flip180,
+            Torch,
+            Zoom,
+            _crop,
+            CropLockAspect
+        );
+
+    private void ApplyInitialSettings(SlabCamSettings settings)
+    {
+        _suppressConfigRestart = true;
+        try
+        {
+            _resolutionPreset = settings.ResolutionPreset;
+            _targetFps = settings.TargetFps;
+            _bitrateMbps = settings.BitrateMbps;
+            _videoCodec = settings.VideoCodec;
+            Decoder = settings.Decoder;
+            AspectRatio = settings.AspectRatio;
+            SelectedCameraFacing = settings.CameraFacing;
+            Portrait = settings.Portrait;
+            Mirror = settings.Mirror;
+            Flip180 = settings.Flip180;
+            Torch = settings.Torch;
+            Zoom = settings.Zoom;
+            _crop = settings.Crop ?? CropRect.FullFrame;
+            CropLockAspect = settings.CropLockAspect;
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+
+        PushLiveTransform();
+    }
+
     [RelayCommand]
     public async Task ToggleStreamAsync()
     {
@@ -865,7 +913,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 CameraInfo? match = prevId is not null
                     ? Cameras.FirstOrDefault(c => c.Id == prevId)
                     : null;
-                chosen = match ?? Cameras[0];
+                CameraInfo? preferredFacing = Cameras.FirstOrDefault(c =>
+                    c.Facing == SelectedCameraFacing
+                );
+                chosen = match ?? preferredFacing ?? Cameras[0];
                 SelectedCamera = chosen;
             }
             finally
@@ -936,7 +987,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         foreach (int fps in VideoPresets.GetSupportedFpsOptions(SelectedCamera))
             FpsOptions.Add(new(fps, $"{fps} fps"));
 
-        if (_targetFps != 0 && FpsOptions.All(o => o.Value != _targetFps))
+        if (
+            SelectedCamera is not null
+            && _targetFps != 0
+            && FpsOptions.All(o => o.Value != _targetFps)
+        )
         {
             int fallback = FpsOptions
                 .Where(o => o.Value > 0 && o.Value <= _targetFps)
@@ -961,6 +1016,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             AspectRatio,
             _targetFps
         );
+        // Before the camera is discovered, keep a saved exact size instead of resetting it.
+        FrameDimensions savedSize = default;
+        bool keepSavedSize =
+            SelectedCamera is null
+            && VideoPresets.TryParseExactSize(_resolutionPreset, out savedSize);
+        if (keepSavedSize)
+            hwSizes = [savedSize];
+
         if (hwSizes.Count > 0)
         {
             foreach (FrameDimensions d in hwSizes)
@@ -978,10 +1041,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ResolutionOptions.Add(new("480p", "480p"));
         }
 
-        string bestKey = VideoPresets.SelectBestResolutionKey(
-            ResolutionOptions.Select(o => o.Key).ToList(),
-            _resolutionPreset
-        );
+        string bestKey = keepSavedSize
+            ? _resolutionPreset
+            : VideoPresets.SelectBestResolutionKey(
+                ResolutionOptions.Select(o => o.Key).ToList(),
+                _resolutionPreset
+            );
         if (!string.Equals(_resolutionPreset, bestKey, StringComparison.Ordinal))
         {
             _resolutionPreset = bestKey;

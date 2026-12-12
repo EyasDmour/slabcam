@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace SlabCam.Models;
 
@@ -18,6 +19,7 @@ public readonly record struct CropRect(double X, double Y, double W, double H)
 
     public static CropRect FullFrame => new(0.0, 0.0, 1.0, 1.0);
 
+    [JsonIgnore]
     public bool IsFullFrame => X <= 1e-4 && Y <= 1e-4 && W >= 0.9999 && H >= 0.9999;
 
     public bool IsApproximatelyEqual(CropRect other) =>
