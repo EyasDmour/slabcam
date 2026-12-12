@@ -13,3 +13,6 @@ dist/
 *.user
 *.suo
 TestResults/
+
+# Local-only developer instrumentation (never committed).
+*.local.cs
