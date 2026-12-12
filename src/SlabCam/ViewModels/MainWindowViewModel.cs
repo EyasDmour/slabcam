@@ -17,6 +17,8 @@ public sealed record PresetOption(string Key, string Label);
 
 public sealed record IntOption(int Value, string Label);
 
+public sealed record DecoderOption(DecoderBackend Backend, string Label);
+
 public sealed record ShortcutRow(string Keys, string Description);
 
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
@@ -107,6 +109,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ObservableCollection<IntOption> FpsOptions { get; } = [];
     public ObservableCollection<IntOption> BitrateOptions { get; } = [];
     public ObservableCollection<PresetOption> CodecOptions { get; } = [];
+    public ObservableCollection<DecoderOption> DecoderOptions { get; } = [];
     public ObservableCollection<ShortcutRow> ShortcutItems { get; } = [];
 
     [ObservableProperty]
@@ -274,6 +277,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial PresetOption? SelectedCodec { get; set; }
 
+    [ObservableProperty]
+    public partial DecoderOption? SelectedDecoder { get; set; }
+
     public string ResolutionPreset
     {
         get => _resolutionPreset;
@@ -345,6 +351,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
     private string _videoCodec = "h265";
+
+    public DecoderBackend Decoder
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            if (DecoderOptions.FirstOrDefault(o => o.Backend == value) is { } match)
+                SelectedDecoder = match;
+            OnPropertyChanged();
+            ScheduleRestartIfStreaming();
+        }
+    } = DecoderBackend.Auto;
 
     /// <summary>
     /// Derives the displayed stream-priority mode from which setting is left on Auto.
@@ -530,7 +551,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ZoomMax: ZoomMax,
             InitialTorch: Torch,
             VideoCodec: VideoCodec,
-            VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps)
+            VideoCodecOptions: VideoPresets.BuildVideoCodecOptions(TargetFps),
+            Decoder: Decoder
         );
 
         _session.Start(config);
@@ -794,6 +816,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         VideoCodec = value.Key;
     }
 
+    partial void OnSelectedDecoderChanged(DecoderOption? value)
+    {
+        if (_suppressConfigRestart || value is null)
+            return;
+        Decoder = value.Backend;
+    }
+
     private async Task InitializeAsync()
     {
         _scrcpyVersion = await _discovery.GetScrcpyVersionAsync();
@@ -989,6 +1018,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             CodecOptions.Add(new("av1", "AV1"));
             SelectedCodec = CodecOptions.FirstOrDefault(o => o.Key == _videoCodec)
                 ?? CodecOptions[0];
+
+            SelectedDecoder = null;
+            DecoderOptions.Clear();
+            DecoderOptions.Add(new(DecoderBackend.Auto, _labels.Auto));
+            DecoderOptions.Add(new(DecoderBackend.Cuda, _labels.DecoderCuda));
+            if (OperatingSystem.IsLinux())
+                DecoderOptions.Add(new(DecoderBackend.Vaapi, _labels.DecoderVaapi));
+            else if (OperatingSystem.IsWindows())
+                DecoderOptions.Add(new(DecoderBackend.D3D11va, _labels.DecoderD3D11va));
+            DecoderOptions.Add(new(DecoderBackend.Cpu, _labels.DecoderCpu));
+            SelectedDecoder = DecoderOptions.FirstOrDefault(o => o.Backend == Decoder)
+                ?? DecoderOptions[0];
 
             ShortcutItems.Clear();
             ShortcutItems.Add(new("Space", _labels.StartOrStopWebcam));

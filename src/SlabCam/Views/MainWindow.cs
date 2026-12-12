@@ -751,7 +751,7 @@ public sealed class MainWindow : Window
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,8,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
             RowSpacing = 6,
             Margin = new Thickness(0, 2, 0, 0),
         };
@@ -800,6 +800,17 @@ public sealed class MainWindow : Window
             )
         );
 
+        StackPanel decoderCol = BuildOptionColumn(
+            2,
+            0,
+            nameof(Labels.Decoder),
+            nameof(MainWindowViewModel.DecoderOptions),
+            nameof(MainWindowViewModel.SelectedDecoder),
+            ItemLabel<DecoderOption>(o => o.Label, trim: false)
+        );
+        Grid.SetColumnSpan(decoderCol, 3);
+        grid.Children.Add(decoderCol);
+
         var hint = new TextBlock
         {
             FontSize = 11,
@@ -811,7 +822,7 @@ public sealed class MainWindow : Window
             new Binding(nameof(MainWindowViewModel.PriorityHintText))
         );
         hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
-        Grid.SetRow(hint, 2);
+        Grid.SetRow(hint, 3);
         Grid.SetColumnSpan(hint, 3);
         grid.Children.Add(hint);
 

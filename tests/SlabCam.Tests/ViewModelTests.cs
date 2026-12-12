@@ -369,6 +369,7 @@ public sealed class ViewModelTests
 
         Assert.Equal("h265", vm.VideoCodec);
         Assert.Equal(["h264", "h265", "av1"], vm.CodecOptions.Select(o => o.Key).ToArray());
+        Assert.Equal(DecoderBackend.Auto, vm.Decoder);
 
         vm.VideoCodec = "h264";
         Assert.Equal("h264", vm.SelectedCodec?.Key);

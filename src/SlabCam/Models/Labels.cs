@@ -88,6 +88,11 @@ public sealed record Labels
     public string Native { get; init; } = "Native";
 
     // Preset options.
+    public string Decoder { get; init; } = "Decoder";
+    public string DecoderCuda { get; init; } = "NVIDIA (NVDEC)";
+    public string DecoderVaapi { get; init; } = "VA-API";
+    public string DecoderD3D11va { get; init; } = "Direct3D 11";
+    public string DecoderCpu { get; init; } = "CPU";
     public string Auto { get; init; } = "Auto";
     public string Max { get; init; } = "Max";
     public string PriorityBalanced { get; init; } = "Priority: balanced";
