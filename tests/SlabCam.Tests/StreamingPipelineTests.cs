@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using SlabCam.Models;
+using SlabCam.Sinks;
 using SlabCam.Streaming;
 using Xunit;
 
@@ -159,5 +160,33 @@ public sealed class StreamingPipelineTests
         Assert.Equal(PacketVerdict.Drop, guard.Evaluate(1000, 0, false, 0));
         Assert.Equal(PacketVerdict.DropAndRequestKeyFrame, guard.Evaluate(2100, 0, false, 0));
         Assert.Equal(PacketVerdict.Forward, guard.Evaluate(2200, 0, true, 0));
+    }
+
+    [Fact]
+    public void OtherOpenersAreFoundThroughProcFdLinks()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        string root = Path.Combine(Path.GetTempPath(), $"slabcam-proc-{Guid.NewGuid():N}");
+        try
+        {
+            string otherFd = Path.Combine(root, "4242", "fd");
+            string selfFd = Path.Combine(root, Environment.ProcessId.ToString(), "fd");
+            Directory.CreateDirectory(otherFd);
+            Directory.CreateDirectory(selfFd);
+            Directory.CreateDirectory(Path.Combine(root, "sys"));
+            File.CreateSymbolicLink(Path.Combine(selfFd, "3"), "/dev/video10");
+            File.CreateSymbolicLink(Path.Combine(otherFd, "7"), "/dev/null");
+
+            Assert.False(V4l2VideoSink.HasOtherOpeners("/dev/video10", root));
+
+            File.CreateSymbolicLink(Path.Combine(otherFd, "9"), "/dev/video10");
+            Assert.True(V4l2VideoSink.HasOtherOpeners("/dev/video10", root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }

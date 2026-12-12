@@ -1,6 +1,8 @@
-using System.Globalization;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using SlabCam.Models;
+using SlabCam.Processing;
 
 namespace SlabCam.Sinks;
 
@@ -47,8 +49,15 @@ public sealed partial class V4l2VideoSink : IVideoSink
     private const int EINTR = 4;
     private const int EBUSY = 16;
 
+    private readonly FrameProcessor _scaler = new();
     private int _fd = -1;
-    private bool _writeFailureLogged;
+    private FrameDimensions _sourceDims;
+    private FrameDimensions _deviceDims;
+    private (int X, int Y, FrameDimensions Size) _fitRect;
+    private byte[] _letterboxFrame = [];
+    private byte[] _scaledFrame = [];
+    private Task<bool>? _consumerCheck;
+    private long _nextConsumerCheckTick;
 
     public bool IsOpen => _fd >= 0;
     public string DevicePath { get; private set; } = string.Empty;
@@ -135,74 +144,38 @@ public sealed partial class V4l2VideoSink : IVideoSink
         return false;
     }
 
-    public unsafe SinkOpenResult Open(string devicePath, int width, int height, double fps)
+    /// <summary>
+    /// Opens the device at the requested size. While another app reads it, v4l2loopback keeps the
+    /// old format and still reports success, so frames are letterboxed into that format until the
+    /// app lets go.
+    /// </summary>
+    public SinkOpenResult Open(string devicePath, int width, int height, double fps)
     {
         Close();
-        if (width <= 0 || height <= 0)
+        var requested = new FrameDimensions(width, height);
+        if (!requested.IsValid)
             return new SinkOpenError($"Invalid video dimensions: {width}x{height}");
 
-        int fd = SysOpen(devicePath, O_RDWR | O_CLOEXEC);
-        if (fd < 0)
+        SinkOpenResult result = Configure(devicePath, requested);
+        if (result is SinkOpened)
         {
-            int err = Marshal.GetLastPInvokeError();
-            return new SinkOpenError($"Cannot open {devicePath}: errno {err}");
+            DevicePath = devicePath;
+            _sourceDims = requested;
         }
-
-        V4l2Abi.V4l2Format fmt = default;
-        fmt.Type = V4l2Abi.V4l2BufTypeVideoOutput;
-        fmt.Width = (uint)width;
-        fmt.Height = (uint)height;
-        fmt.PixelFormat = V4l2Abi.V4l2PixFmtYuv420;
-        fmt.Field = V4l2Abi.V4l2FieldNone;
-        fmt.BytesPerLine = (uint)width;
-        fmt.SizeImage = (uint)(width * height * 3 / 2);
-
-        if (SysIoctl(fd, (nuint)V4l2Abi.VidiocSetFmt, &fmt) < 0)
-        {
-            int err = Marshal.GetLastPInvokeError();
-            SysClose(fd);
-            return new SinkOpenError(
-                err == EBUSY
-                    ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
-                    : $"Failed to configure {devicePath} ({width}x{height}): errno {err}"
-            );
-        }
-
-        _fd = fd;
-        _writeFailureLogged = false;
-        DevicePath = devicePath;
-
-        return new SinkOpened();
+        return result;
     }
 
-    public unsafe bool WriteFrame(ReadOnlySpan<byte> yuv420)
+    public bool WriteFrame(ReadOnlySpan<byte> yuv420)
     {
-        if (_fd < 0 || yuv420.IsEmpty)
+        if (_fd < 0 || yuv420.Length < _sourceDims.Yuv420Length)
             return false;
 
-        fixed (byte* ptr = yuv420)
-        {
-            int offset = 0;
-            int remaining = yuv420.Length;
-            while (remaining > 0)
-            {
-                nint written = SysWrite(_fd, ptr + offset, (nuint)remaining);
-                if (written < 0)
-                {
-                    int err = Marshal.GetLastPInvokeError();
-                    if (err == EINTR)
-                        continue;
-                    if (!_writeFailureLogged)
-                    {
-                        _writeFailureLogged = true;
-                    }
-                    return false;
-                }
-                offset += (int)written;
-                remaining -= (int)written;
-            }
-        }
-        return true;
+        if (_deviceDims == _sourceDims)
+            return WriteWholeFrame(yuv420[.._sourceDims.Yuv420Length]);
+
+        bool ok = WriteWholeFrame(Letterbox(yuv420));
+        RenegotiateWhenConsumersLeave();
+        return ok;
     }
 
     public void Close()
@@ -213,9 +186,216 @@ public sealed partial class V4l2VideoSink : IVideoSink
             _fd = -1;
         }
         DevicePath = string.Empty;
+        _sourceDims = default;
+        _deviceDims = default;
+        _consumerCheck = null;
     }
 
     public void Dispose() => Close();
+
+    private unsafe SinkOpenResult Configure(string devicePath, FrameDimensions requested)
+    {
+        int fd = SysOpen(devicePath, O_RDWR | O_CLOEXEC);
+        if (fd < 0)
+            return new SinkOpenError(
+                $"Cannot open {devicePath}: errno {Marshal.GetLastPInvokeError()}"
+            );
+
+        V4l2Abi.V4l2Format fmt = default;
+        fmt.Type = V4l2Abi.V4l2BufTypeVideoOutput;
+        fmt.Width = (uint)requested.Width;
+        fmt.Height = (uint)requested.Height;
+        fmt.PixelFormat = V4l2Abi.V4l2PixFmtYuv420;
+        fmt.Field = V4l2Abi.V4l2FieldNone;
+        fmt.BytesPerLine = (uint)requested.Width;
+        fmt.SizeImage = (uint)requested.Yuv420Length;
+
+        if (SysIoctl(fd, (nuint)V4l2Abi.VidiocSetFmt, &fmt) < 0)
+        {
+            int err = Marshal.GetLastPInvokeError();
+            SysClose(fd);
+            return new SinkOpenError(
+                err == EBUSY
+                    ? $"{devicePath} is busy in another app (e.g. Discord/OBS) at a different resolution. Close that camera view first, then retry."
+                    : $"Failed to configure {devicePath} ({requested.Width}x{requested.Height}): errno {err}"
+            );
+        }
+
+        var negotiated = new FrameDimensions((int)fmt.Width, (int)fmt.Height);
+        bool packedI420 =
+            fmt.PixelFormat == V4l2Abi.V4l2PixFmtYuv420
+            && fmt.BytesPerLine == fmt.Width
+            && negotiated.IsValid;
+        if (!packedI420)
+        {
+            SysClose(fd);
+            return new SinkOpenError(
+                $"{devicePath} is locked by another app to a format SlabCam cannot write ({fmt.Width}x{fmt.Height}). Close that camera view first, then retry."
+            );
+        }
+
+        _fd = fd;
+        _deviceDims = negotiated;
+        if (negotiated != requested)
+            PrepareLetterbox(requested, negotiated);
+        TraceFormatNegotiated(devicePath, requested, negotiated);
+        return new SinkOpened();
+    }
+
+    /// <summary>
+    /// One write() per frame: v4l2loopback treats every write as a whole frame and truncates it to
+    /// the buffer size, so a partial or oversized write shows up as a corrupted (green) frame.
+    /// </summary>
+    private unsafe bool WriteWholeFrame(ReadOnlySpan<byte> frame)
+    {
+        fixed (byte* ptr = frame)
+        {
+            while (true)
+            {
+                nint written = SysWrite(_fd, ptr, (nuint)frame.Length);
+                if (written >= 0)
+                    return written == frame.Length;
+                if (Marshal.GetLastPInvokeError() != EINTR)
+                    return false;
+            }
+        }
+    }
+
+    private void PrepareLetterbox(FrameDimensions source, FrameDimensions device)
+    {
+        var (x, y, w, h) = VirtualCamFrameBlitter.ComputeEvenFitRect(
+            source.Width,
+            source.Height,
+            device.Width,
+            device.Height
+        );
+        _fitRect = (x, y, new FrameDimensions(w, h));
+
+        if (_letterboxFrame.Length < device.Yuv420Length)
+            _letterboxFrame = new byte[device.Yuv420Length];
+        if (_scaledFrame.Length < _fitRect.Size.Yuv420Length)
+            _scaledFrame = new byte[_fitRect.Size.Yuv420Length];
+
+        // Studio black: Y=16, U=V=128 (zeroed chroma would render green).
+        Span<byte> frame = _letterboxFrame.AsSpan(0, device.Yuv420Length);
+        frame[..device.YPlaneLength].Fill(16);
+        frame[device.YPlaneLength..].Fill(128);
+    }
+
+    private ReadOnlySpan<byte> Letterbox(ReadOnlySpan<byte> source)
+    {
+        FrameDimensions inner = _fitRect.Size;
+        Span<byte> scaled = _scaledFrame.AsSpan(0, inner.Yuv420Length);
+        _scaler.TransformYuv420(source, _sourceDims, scaled, inner, FrameTransform.Identity);
+
+        Span<byte> dst = _letterboxFrame.AsSpan(0, _deviceDims.Yuv420Length);
+        int dstChromaOffset = _deviceDims.YPlaneLength;
+        int srcChromaOffset = inner.YPlaneLength;
+
+        CopyPlane(
+            scaled,
+            inner.Width,
+            inner.Height,
+            dst,
+            _deviceDims.Width,
+            _fitRect.X,
+            _fitRect.Y
+        );
+        for (int plane = 0; plane < 2; plane++)
+        {
+            CopyPlane(
+                scaled[(srcChromaOffset + plane * inner.ChromaPlaneLength)..],
+                inner.ChromaWidth,
+                inner.ChromaHeight,
+                dst[(dstChromaOffset + plane * _deviceDims.ChromaPlaneLength)..],
+                _deviceDims.ChromaWidth,
+                _fitRect.X / 2,
+                _fitRect.Y / 2
+            );
+        }
+        return dst;
+    }
+
+    private static void CopyPlane(
+        ReadOnlySpan<byte> src,
+        int width,
+        int height,
+        Span<byte> dst,
+        int dstStride,
+        int offsetX,
+        int offsetY
+    )
+    {
+        for (int row = 0; row < height; row++)
+            src.Slice(row * width, width)
+                .CopyTo(dst.Slice((offsetY + row) * dstStride + offsetX, width));
+    }
+
+    /// <summary>
+    /// While letterboxing, checks about once a second (off the frame path) whether any other
+    /// process still has the device open; once none does, reopens it at the source size.
+    /// </summary>
+    private void RenegotiateWhenConsumersLeave()
+    {
+        if (_consumerCheck is { IsCompleted: true } check)
+        {
+            _consumerCheck = null;
+            if (check.Result)
+                return;
+
+            string device = DevicePath;
+            FrameDimensions source = _sourceDims;
+            Open(device, source.Width, source.Height, 0);
+            return;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        if (_consumerCheck is null && now >= _nextConsumerCheckTick)
+        {
+            _nextConsumerCheckTick = now + Stopwatch.Frequency;
+            string device = DevicePath;
+            _consumerCheck = Task.Run(() => HasOtherOpeners(device));
+        }
+    }
+
+    /// <summary>Whether a process other than this one has <paramref name="devicePath"/> open.</summary>
+    internal static bool HasOtherOpeners(string devicePath, string procRoot = "/proc")
+    {
+        int self = Environment.ProcessId;
+        foreach (string pidDir in Directory.EnumerateDirectories(procRoot))
+        {
+            if (!int.TryParse(Path.GetFileName(pidDir), out int pid) || pid == self)
+                continue;
+
+            try
+            {
+                foreach (
+                    string fd in Directory.EnumerateFileSystemEntries(Path.Combine(pidDir, "fd"))
+                )
+                {
+                    if (
+                        string.Equals(
+                            new FileInfo(fd).LinkTarget,
+                            devicePath,
+                            StringComparison.Ordinal
+                        )
+                    )
+                        return true;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Process exited or belongs to another user.
+            }
+        }
+        return false;
+    }
+
+    partial void TraceFormatNegotiated(
+        string devicePath,
+        FrameDimensions requested,
+        FrameDimensions negotiated
+    );
 
     [LibraryImport(
         "libc",
