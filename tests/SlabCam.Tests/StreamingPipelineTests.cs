@@ -112,4 +112,52 @@ public sealed class StreamingPipelineTests
             FfmpegDecoder.Resolve(DecoderBackend.Vaapi, "av1", _ => false)
         );
     }
+
+    [Fact]
+    public void LatencyGuardIgnoresShortSpikesButDropsSustainedLagUntilAFreshKeyframe()
+    {
+        var guard = new LatencyGuard(frameIntervalMs: 16.7);
+        const double captureMs = 1000.0;
+
+        // Baseline: arrivals 20 ms after capture.
+        Assert.Equal(
+            PacketVerdict.Forward,
+            guard.Evaluate(captureMs + 20, (ulong)(captureMs * 1000), false, 1)
+        );
+
+        // A short 400 ms spike passes (only 100 ms over budget).
+        double t = 2000;
+        Assert.Equal(PacketVerdict.Forward, guard.Evaluate(t + 420, (ulong)(t * 1000), false, 1));
+        Assert.Equal(
+            PacketVerdict.Forward,
+            guard.Evaluate(t + 40, (ulong)(t * 1000 + 16_700), false, 1)
+        );
+
+        // Sustained 400 ms lag for over 300 ms triggers a catch-up.
+        PacketVerdict v = PacketVerdict.Forward;
+        for (int i = 0; i < 30 && v == PacketVerdict.Forward; i++)
+        {
+            double capture = 3000 + i * 16.7;
+            v = guard.Evaluate(capture + 420, (ulong)(capture * 1000), false, 1);
+        }
+        Assert.Equal(PacketVerdict.DropAndRequestKeyFrame, v);
+        Assert.True(guard.IsCatchingUp);
+
+        // Stale packets (even a stale keyframe) are dropped; a fresh keyframe resumes.
+        Assert.Equal(PacketVerdict.Drop, guard.Evaluate(3600, 3_180_000, false, 1));
+        Assert.Equal(PacketVerdict.Drop, guard.Evaluate(3610, 3_190_000, true, 1));
+        Assert.Equal(PacketVerdict.Forward, guard.Evaluate(3700, 3_680_000, true, 0));
+        Assert.False(guard.IsCatchingUp);
+    }
+
+    [Fact]
+    public void LatencyGuardCountsDecoderBacklogAndRetriesKeyframeRequests()
+    {
+        var guard = new LatencyGuard(frameIntervalMs: 20, keyFrameRetryMs: 2000);
+        // No transport lag, but 60 frames stuck in the decoder (1.2 s) exceeds the hard limit.
+        Assert.Equal(PacketVerdict.DropAndRequestKeyFrame, guard.Evaluate(0, 0, false, 60));
+        Assert.Equal(PacketVerdict.Drop, guard.Evaluate(1000, 0, false, 0));
+        Assert.Equal(PacketVerdict.DropAndRequestKeyFrame, guard.Evaluate(2100, 0, false, 0));
+        Assert.Equal(PacketVerdict.Forward, guard.Evaluate(2200, 0, true, 0));
+    }
 }

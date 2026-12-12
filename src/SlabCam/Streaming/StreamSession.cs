@@ -86,6 +86,14 @@ public sealed partial class StreamSession : IAsyncDisposable
         FrameDimensions dims
     );
 
+    partial void TracePacket(
+        long arrivalTick,
+        ScrcpyPacketHeader header,
+        LatencyGuard guard,
+        long framesInFlight,
+        PacketVerdict verdict
+    );
+
     partial void TraceDecoderWrite(long startTick, long endTick);
 
     partial void TraceFrame(
@@ -316,6 +324,10 @@ public sealed partial class StreamSession : IAsyncDisposable
         _openSinkDevice = string.Empty;
     }
 
+    /// <summary>Asks scrcpy to restart its encoder, which starts with a fresh keyframe.</summary>
+    private void RequestKeyFrame() =>
+        _controlChannel?.Writer.TryWrite(new ControlCommand([ScrcpyControl.ResetVideo]));
+
     private static async Task ObserveQuietlyAsync(Task? task)
     {
         if (task is null)
@@ -543,6 +555,7 @@ public sealed partial class StreamSession : IAsyncDisposable
 
             FrameDimensions streamDims = default;
             byte[] configBuf = [];
+            var latencyGuard = new LatencyGuard(1000.0 / streamFps);
             long sessionOriginTick = Stopwatch.GetTimestamp();
             long bwWindowStart = sessionOriginTick;
             long bwBytes = 0;
@@ -646,9 +659,25 @@ public sealed partial class StreamSession : IAsyncDisposable
                         $"The {backend} decoder produced no frames; it may not support {videoCodec} here."
                     );
 
-                long writeStart = Stopwatch.GetTimestamp();
-                await decoder.SendPacketAsync(ct).ConfigureAwait(false);
-                TraceDecoderWrite(writeStart, Stopwatch.GetTimestamp());
+                PacketVerdict verdict = latencyGuard.Evaluate(
+                    Stopwatch.GetElapsedTime(sessionOriginTick, arrivalTick).TotalMilliseconds,
+                    header.PtsUs,
+                    header.IsKeyFrame,
+                    decoder.FramesInFlight
+                );
+                TracePacket(arrivalTick, header, latencyGuard, decoder.FramesInFlight, verdict);
+
+                switch (verdict)
+                {
+                    case PacketVerdict.Forward:
+                        long writeStart = Stopwatch.GetTimestamp();
+                        await decoder.SendPacketAsync(ct).ConfigureAwait(false);
+                        TraceDecoderWrite(writeStart, Stopwatch.GetTimestamp());
+                        break;
+                    case PacketVerdict.DropAndRequestKeyFrame:
+                        RequestKeyFrame();
+                        break;
+                }
             }
 
             await ObserveQuietlyAsync(decodeTask).ConfigureAwait(false);
