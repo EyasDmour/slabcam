@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -25,6 +26,7 @@ namespace SlabCam;
 public sealed class App : Application
 {
     private IHost? _host;
+    private PosixSignalRegistration[] _signals = [];
 
     public override void Initialize()
     {
@@ -217,21 +219,37 @@ public sealed class App : Application
             initialSettings: settingsStore.Load()
         ));
 
+        // The host is only a service container: starting it would install the console lifetime,
+        // which swallows SIGTERM and leaves the window running.
         _host = builder.Build();
-        _host.Start();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             MainWindowViewModel vm = _host.Services.GetRequiredService<MainWindowViewModel>();
             var window = new MainWindow { DataContext = vm };
             desktop.MainWindow = window;
+
+            // Close through the normal exit path so settings are saved and the phone's
+            // scrcpy server and the virtual camera are released.
+            void ShutdownOnSignal(PosixSignalContext context)
+            {
+                context.Cancel = true;
+                Dispatcher.UIThread.Post(() => desktop.Shutdown());
+            }
+            _signals =
+            [
+                PosixSignalRegistration.Create(PosixSignal.SIGTERM, ShutdownOnSignal),
+                PosixSignalRegistration.Create(PosixSignal.SIGINT, ShutdownOnSignal),
+            ];
+
             desktop.Exit += (_, _) =>
             {
+                foreach (PosixSignalRegistration signal in _signals)
+                    signal.Dispose();
                 settingsStore.TrySave(vm.CaptureSettings());
 
                 if (OperatingSystem.IsWindows())
                     WindowsMfVirtualCamSink.ShutdownVirtualCamera();
-                _host.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 _host.Dispose();
             };
         }
