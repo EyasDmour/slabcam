@@ -1,26 +1,26 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
-using SlabCam.Platform;
+using System.Security.Principal;
+using System.ServiceProcess;
+using Microsoft.Win32;
 
 namespace SlabCam.Sinks;
 
 /// <summary>
-/// Manages one-time elevated installation, ACL configuration, and COM registration of
+/// One-time elevated installation, ACL configuration, and COM registration of
 /// <c>SlabCam.VirtualCam.dll</c> for Windows 11's Media Foundation Frame Server.
 /// </summary>
-public static partial class WindowsVirtualCamInstaller
+public static class WindowsVirtualCamInstaller
 {
-    private static readonly nint HkeyLocalMachine = new(unchecked((int)0x80000002));
-    private const uint RrfRtRegSz = 0x00000002;
+    private const string FrameServerService = "FrameServer";
 
-    // Locale-independent well-known SIDs:
-    //   S-1-5-19     = NT AUTHORITY\LOCAL SERVICE (Windows Camera Frame Server)
-    //   S-1-5-32-545 = BUILTIN\Users
-    //   S-1-15-2-1   = APPLICATION PACKAGE AUTHORITY\ALL APPLICATION PACKAGES (UWP apps like Windows Camera)
-    private const string LocalServiceSid = "*S-1-5-19";
-    private const string UsersSid = "*S-1-5-32-545";
-    private const string AllAppPackagesSid = "*S-1-15-2-1";
+    // S-1-15-2-1 = ALL APPLICATION PACKAGES (UWP apps such as Windows Camera).
+    private const string AllAppPackagesSid = "S-1-15-2-1";
+
+    private static string ClsidKeyPath =>
+        $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}";
 
     public static bool IsWindows11OrGreater() =>
         OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
@@ -29,42 +29,27 @@ public static partial class WindowsVirtualCamInstaller
         "SlabCam's native virtual camera uses Windows 11 Media Foundation (Windows 11 Build 22000+). "
         + "Windows 10 is not yet supported in this build (future Windows 10 support can be added via a DirectShow filter or OBS fallback).";
 
+    // ---------------------------------------------------------------- state checks
+
     public static bool IsRegistered()
     {
         if (!OperatingSystem.IsWindows())
             return false;
 
-        string? registeredPath = GetRegisteredDllPath();
-        if (string.IsNullOrEmpty(registeredPath) || !File.Exists(registeredPath))
-        {
+        string? registered = GetRegisteredDllPath();
+        if (string.IsNullOrEmpty(registered) || !File.Exists(registered))
             return false;
-        }
 
         if (
             !Directory.Exists(VirtualCamProtocol.ProgramDataDir)
             || !Directory.Exists(VirtualCamProtocol.LogsDir)
         )
-        {
             return false;
-        }
 
-        // If a newer/different bundled DLL sits next to slabcam.exe, trigger automatic re-registration
-        // so portable users never accidentally run against a stale installed DLL.
-        string? bundledDll = FindBundledVirtualCamDll();
-        if (
-            !string.IsNullOrEmpty(bundledDll)
-            && !string.Equals(
-                Path.GetFullPath(bundledDll),
-                Path.GetFullPath(registeredPath),
-                StringComparison.OrdinalIgnoreCase
-            )
-            && !FilesMatchSha256(bundledDll, registeredPath)
-        )
-        {
-            return false;
-        }
-
-        return true;
+        // A different bundled DLL next to slabcam.exe means the installed one is stale,
+        // so portable users never run against an old copy.
+        string? bundled = FindBundledVirtualCamDll();
+        return bundled is null || SamePath(bundled, registered) || FilesMatch(bundled, registered);
     }
 
     public static string? GetRegisteredDllPath()
@@ -72,51 +57,43 @@ public static partial class WindowsVirtualCamInstaller
         if (!OperatingSystem.IsWindows())
             return null;
 
-        string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}\InprocServer32";
-        uint sizeBytes = 2048;
-        char[] buffer = new char[sizeBytes / sizeof(char)];
-        int rc = RegGetValueW(
-            HkeyLocalMachine,
-            subKey,
-            null,
-            RrfRtRegSz,
-            out _,
-            buffer,
-            ref sizeBytes
+        using RegistryKey? key = Registry.LocalMachine.OpenSubKey(
+            $@"{ClsidKeyPath}\InprocServer32"
         );
-        if (rc != 0 || sizeBytes < sizeof(char))
-            return null;
-
-        int charCount = (int)(sizeBytes / sizeof(char));
-        if (charCount > 0 && buffer[charCount - 1] == '\0')
-            charCount--;
-
-        return new string(buffer, 0, charCount);
+        return key?.GetValue(null) as string;
     }
 
     public static string? FindBundledVirtualCamDll()
     {
-        string? processDir = Path.GetDirectoryName(Environment.ProcessPath);
-        string[] candidates =
+        string dll = VirtualCamProtocol.DllFileName;
+        string?[] roots =
         [
-            Path.Combine(AppContext.BaseDirectory, VirtualCamProtocol.DllFileName),
-            Path.Combine(AppContext.BaseDirectory, "tools", VirtualCamProtocol.DllFileName),
-            processDir is not null
-                ? Path.Combine(processDir, VirtualCamProtocol.DllFileName)
-                : string.Empty,
-            processDir is not null
-                ? Path.Combine(processDir, "tools", VirtualCamProtocol.DllFileName)
-                : string.Empty,
-            VirtualCamProtocol.InstalledDllPath,
+            AppContext.BaseDirectory,
+            Path.GetDirectoryName(Environment.ProcessPath),
         ];
 
-        foreach (string candidate in candidates)
+        foreach (
+            string root in roots
+                .Where(r => !string.IsNullOrEmpty(r))
+                .Distinct(StringComparer.OrdinalIgnoreCase)!
+        )
         {
-            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
-                return Path.GetFullPath(candidate);
+            foreach (
+                string candidate in new[]
+                {
+                    Path.Combine(root, dll),
+                    Path.Combine(root, "tools", dll),
+                }
+            )
+            {
+                if (File.Exists(candidate))
+                    return Path.GetFullPath(candidate);
+            }
         }
 
-        return null;
+        return File.Exists(VirtualCamProtocol.InstalledDllPath)
+            ? Path.GetFullPath(VirtualCamProtocol.InstalledDllPath)
+            : null;
     }
 
     public static string ComputeFileSha256(string path)
@@ -129,8 +106,7 @@ public static partial class WindowsVirtualCamInstaller
                 FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete
             );
-            byte[] hash = SHA256.HashData(fs);
-            return Convert.ToHexString(hash);
+            return Convert.ToHexString(SHA256.HashData(fs));
         }
         catch (Exception ex)
         {
@@ -138,25 +114,7 @@ public static partial class WindowsVirtualCamInstaller
         }
     }
 
-    private static bool FilesMatchSha256(string a, string b)
-    {
-        try
-        {
-            var infoA = new FileInfo(a);
-            var infoB = new FileInfo(b);
-            if (infoA.Length != infoB.Length)
-                return false;
-            return string.Equals(
-                ComputeFileSha256(a),
-                ComputeFileSha256(b),
-                StringComparison.OrdinalIgnoreCase
-            );
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    // ---------------------------------------------------------------- install / uninstall
 
     public static bool InstallAndRegister(out string? error)
     {
@@ -183,90 +141,33 @@ public static partial class WindowsVirtualCamInstaller
         try
         {
             string dllDir = VirtualCamProtocol.InstalledDllDir;
-            string dllDst = VirtualCamProtocol.InstalledDllPath;
-            string dataDir = VirtualCamProtocol.ProgramDataDir;
-            string logsDir = VirtualCamProtocol.LogsDir;
+            string dllPath = VirtualCamProtocol.InstalledDllPath;
+
+            // Frame Server keeps the DLL loaded for as long as it runs. Stopping it releases the
+            // file, so updates replace the DLL in place. It restarts on demand.
+            StopFrameServer();
 
             Directory.CreateDirectory(dllDir);
-            Directory.CreateDirectory(dataDir);
-            Directory.CreateDirectory(logsDir);
+            Directory.CreateDirectory(VirtualCamProtocol.ProgramDataDir);
+            Directory.CreateDirectory(VirtualCamProtocol.LogsDir);
 
-            if (
-                !string.Equals(
-                    Path.GetFullPath(sourceDll),
-                    Path.GetFullPath(dllDst),
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-                CopyWithInUseFallback(sourceDll, dllDst);
-
-            // Grant LOCAL SERVICE & Users Read+Execute on the DLL folder (Admin-only write).
-            if (
-                !RunTool(
-                    "icacls",
-                    [
-                        dllDir,
-                        "/grant",
-                        $"{LocalServiceSid}:(OI)(CI)(RX)",
-                        "/grant",
-                        $"{UsersSid}:(OI)(CI)(RX)",
-                    ],
-                    out string? aclErr
-                )
-            )
+            if (!SamePath(sourceDll, dllPath))
             {
-                error = $"Failed to set permissions on {dllDir}: {aclErr}";
-                return false;
+                try
+                {
+                    File.Copy(sourceDll, dllPath, overwrite: true);
+                }
+                catch (IOException)
+                {
+                    error =
+                        "Could not replace the installed virtual camera DLL. "
+                        + "Close apps that are using the camera and try again.";
+                    return false;
+                }
             }
 
-            // Grant LOCAL SERVICE Read-only and Users Modify on ProgramData\SlabCam for frame.shm.
-            if (
-                !RunTool(
-                    "icacls",
-                    [
-                        dataDir,
-                        "/grant",
-                        $"{LocalServiceSid}:(OI)(CI)(R)",
-                        "/grant",
-                        $"{UsersSid}:(OI)(CI)(M)",
-                    ],
-                    out aclErr
-                )
-            )
-            {
-                error = $"Failed to set permissions on {dataDir}: {aclErr}";
-                return false;
-            }
-
-            // Grant LOCAL SERVICE, Users, and ALL APPLICATION PACKAGES Modify on ProgramData\SlabCam\logs
-            // so Frame Server, slabcam.exe, and UWP apps (Windows Camera) can all write per-process logs.
-            if (
-                !RunTool(
-                    "icacls",
-                    [
-                        logsDir,
-                        "/grant",
-                        $"{LocalServiceSid}:(OI)(CI)(M)",
-                        "/grant",
-                        $"{UsersSid}:(OI)(CI)(M)",
-                        "/grant",
-                        $"{AllAppPackagesSid}:(OI)(CI)(M)",
-                    ],
-                    out aclErr
-                )
-            )
-            {
-                error = $"Failed to set permissions on {logsDir}: {aclErr}";
-                return false;
-            }
-
-            string regsvr32 = Path.Combine(Environment.SystemDirectory, "regsvr32.exe");
-            if (!RunTool(regsvr32, ["/s", dllDst], out string? regErr))
-            {
-                error = $"regsvr32 failed for {dllDst}: {regErr}";
-                return false;
-            }
-
+            ConfigureAcls(dllDir);
+            WriteRegistration(dllPath);
             return true;
         }
         catch (Exception ex)
@@ -284,18 +185,8 @@ public static partial class WindowsVirtualCamInstaller
 
         try
         {
-            string? registered = GetRegisteredDllPath();
-            string dllPath = !string.IsNullOrEmpty(registered)
-                ? registered
-                : VirtualCamProtocol.InstalledDllPath;
-            if (File.Exists(dllPath))
-            {
-                string regsvr32 = Path.Combine(Environment.SystemDirectory, "regsvr32.exe");
-                _ = RunTool(regsvr32, ["/u", "/s", dllPath], out _);
-            }
-
-            string subKey = $@"Software\Classes\CLSID\{VirtualCamProtocol.ClsidGuid:B}";
-            _ = RegDeleteTreeW(HkeyLocalMachine, subKey);
+            StopFrameServer();
+            Registry.LocalMachine.DeleteSubKeyTree(ClsidKeyPath, throwOnMissingSubKey: false);
 
             TryDeleteDirectory(VirtualCamProtocol.InstalledDllDir);
             TryDeleteDirectory(VirtualCamProtocol.ProgramDataDir);
@@ -322,24 +213,23 @@ public static partial class WindowsVirtualCamInstaller
 
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                Arguments = arg,
-                UseShellExecute = true,
-                Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-
-            using Process? proc = Process.Start(psi);
+            using Process? proc = Process.Start(
+                new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = arg,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                }
+            );
             if (proc is null)
                 return (false, "Failed to launch elevated virtual camera registration.");
 
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-            if (proc.ExitCode != 0)
-                return (false, $"Virtual camera registration exited with code {proc.ExitCode}.");
-
-            return (true, null);
+            return proc.ExitCode == 0
+                ? (true, null)
+                : (false, $"Virtual camera registration exited with code {proc.ExitCode}.");
         }
         catch (OperationCanceledException)
         {
@@ -351,56 +241,109 @@ public static partial class WindowsVirtualCamInstaller
         }
     }
 
-    private static void CopyWithInUseFallback(string src, string dst)
+    // ---------------------------------------------------------------- helpers
+
+    // The same three facts DllRegisterServer used to write:
+    // CLSID -> DLL path, plus the threading model.
+    [SupportedOSPlatform("windows")]
+    private static void WriteRegistration(string dllPath)
+    {
+        using RegistryKey key = Registry.LocalMachine.CreateSubKey(
+            $@"{ClsidKeyPath}\InprocServer32"
+        );
+        key.SetValue(null, dllPath, RegistryValueKind.String);
+        key.SetValue("ThreadingModel", "Both", RegistryValueKind.String);
+    }
+
+    // Frame Server runs as LOCAL SERVICE, so it needs to read the DLL and the shared frame file.
+    [SupportedOSPlatform("windows")]
+    private static void ConfigureAcls(string dllDir)
+    {
+        var localService = new SecurityIdentifier(WellKnownSidType.LocalServiceSid, null);
+        var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        var appPackages = new SecurityIdentifier(AllAppPackagesSid);
+
+        // DLL folder: read + execute only (writes stay admin-only).
+        Grant(
+            dllDir,
+            (localService, FileSystemRights.ReadAndExecute),
+            (users, FileSystemRights.ReadAndExecute)
+        );
+
+        // Frame data (frame.shm): Frame Server reads, the app writes.
+        Grant(
+            VirtualCamProtocol.ProgramDataDir,
+            (localService, FileSystemRights.Read),
+            (users, FileSystemRights.Modify)
+        );
+
+        // Logs: Frame Server, the app, and UWP apps (Windows Camera) each write their own log.
+        Grant(
+            VirtualCamProtocol.LogsDir,
+            (localService, FileSystemRights.Modify),
+            (users, FileSystemRights.Modify),
+            (appPackages, FileSystemRights.Modify)
+        );
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Grant(
+        string dir,
+        params (SecurityIdentifier Sid, FileSystemRights Rights)[] grants
+    )
+    {
+        var info = new DirectoryInfo(dir);
+        DirectorySecurity acl = info.GetAccessControl();
+        foreach ((SecurityIdentifier sid, FileSystemRights rights) in grants)
+        {
+            acl.AddAccessRule(
+                new FileSystemAccessRule(
+                    sid,
+                    rights,
+                    InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                    PropagationFlags.None,
+                    AccessControlType.Allow
+                )
+            );
+        }
+
+        info.SetAccessControl(acl);
+    }
+
+    // Best effort: if it can't be stopped, the copy step reports the real problem.
+    [SupportedOSPlatform("windows")]
+    private static void StopFrameServer()
     {
         try
         {
-            File.Copy(src, dst, overwrite: true);
-        }
-        catch (IOException) when (File.Exists(dst))
-        {
-            string stale = dst + ".old." + Environment.TickCount64;
+            using var service = new ServiceController(FrameServerService);
+            if (service.Status == ServiceControllerStatus.Stopped)
+                return;
 
-            File.Move(dst, stale, overwrite: true);
-            File.Copy(src, dst, overwrite: true);
+            service.Stop();
+            service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(15));
         }
+        catch (Exception) { }
     }
 
-    private static bool RunTool(string fileName, IEnumerable<string> args, out string? error)
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    private static bool FilesMatch(string a, string b)
     {
-        error = null;
-        string[] argList = [.. args];
-        ProcessStartInfo psi = ToolPaths.CreateStartInfo(fileName, argList);
-        using Process? proc = Process.Start(psi);
-        if (proc is null)
+        try
         {
-            error = $"Could not start {fileName}.";
+            return new FileInfo(a).Length == new FileInfo(b).Length
+                && string.Equals(
+                    ComputeFileSha256(a),
+                    ComputeFileSha256(b),
+                    StringComparison.OrdinalIgnoreCase
+                );
+        }
+        catch
+        {
             return false;
         }
-
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(15_000);
-        if (!proc.HasExited)
-        {
-            try
-            {
-                proc.Kill(entireProcessTree: true);
-            }
-            catch { }
-            error = $"{fileName} timed out.";
-            return false;
-        }
-
-        if (proc.ExitCode != 0)
-        {
-            error = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
-            if (string.IsNullOrEmpty(error))
-                error = $"exit code {proc.ExitCode}";
-            return false;
-        }
-
-        return true;
     }
 
     private static void TryDeleteDirectory(string path)
@@ -412,18 +355,4 @@ public static partial class WindowsVirtualCamInstaller
         }
         catch { }
     }
-
-    [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int RegGetValueW(
-        nint hKey,
-        string lpSubKey,
-        string? lpValue,
-        uint dwFlags,
-        out uint pdwType,
-        [Out] char[] pvData,
-        ref uint pcbData
-    );
-
-    [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int RegDeleteTreeW(nint hKey, string lpSubKey);
 }

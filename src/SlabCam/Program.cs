@@ -8,29 +8,22 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length > 0)
+        string? error = null;
+        bool? ok = args.FirstOrDefault() switch
         {
-            switch (args[0])
-            {
-                case "--register-vcam":
-                    if (WindowsVirtualCamInstaller.InstallAndRegister(out string? regErr))
-                        return 0;
-                    Console.Error.WriteLine(regErr ?? "Failed to register SlabCam Virtual Camera.");
-                    return 1;
+            "--register-vcam" => WindowsVirtualCamInstaller.InstallAndRegister(out error),
+            "--unregister-vcam" => WindowsVirtualCamInstaller.UnregisterAndRemove(out error),
+            _ => null,
+        };
 
-                case "--unregister-vcam":
-                    if (WindowsVirtualCamInstaller.UnregisterAndRemove(out string? unregErr))
-                        return 0;
-                    Console.Error.WriteLine(
-                        unregErr ?? "Failed to unregister SlabCam Virtual Camera."
-                    );
-                    return 1;
-            }
+        if (ok is not null)
+        {
+            if (ok == false)
+                Console.Error.WriteLine(error ?? "Virtual camera setup failed.");
+            return ok == true ? 0 : 1;
         }
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-
-        return 0;
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
