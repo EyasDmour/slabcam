@@ -426,6 +426,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             if (
                 !sessionOpened
                 && !string.IsNullOrEmpty(config.VideoCodecOptions)
+                && IsEncoderConfigurationError(errTail)
                 && !IsTransientCameraBusyError(errTail)
             )
             {
@@ -1312,8 +1313,21 @@ public sealed partial class StreamSession : IAsyncDisposable
                 "Unable to retrieve camera characteristics",
                 StringComparison.OrdinalIgnoreCase
             )
-            || error.Contains("already in use", StringComparison.OrdinalIgnoreCase);
+            || error.Contains("already in use", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("Higher-priority client", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("currently unavailable", StringComparison.OrdinalIgnoreCase);
     }
+
+    // Only an encoder setup failure justifies retrying without codec options: dropping
+    // operating-rate for anything else can leave the whole session at a lower frame rate.
+    internal static bool IsEncoderConfigurationError(string error) =>
+        !string.IsNullOrEmpty(error)
+        && (
+            error.Contains("encoder", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("MediaCodec", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("CodecException", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("codec option", StringComparison.OrdinalIgnoreCase)
+        );
 
     internal static bool IsRecoverableCameraDisconnectError(string error)
     {
