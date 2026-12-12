@@ -11,7 +11,7 @@ namespace SlabCam.Sinks;
 /// </summary>
 public static partial class WindowsVirtualCamInstaller
 {
-    private static readonly nint HkeyLocalMachine = unchecked((nint)0x80000002);
+    private static readonly nint HkeyLocalMachine = new(unchecked((int)0x80000002));
     private const uint RrfRtRegSz = 0x00000002;
 
     // Locale-independent well-known SIDs:
