@@ -93,8 +93,9 @@ public sealed record StreamConfig(
     double ZoomMin,
     double ZoomMax,
     bool InitialTorch,
-    string VideoCodec = "h264",
-    string? VideoCodecOptions = null
+    string VideoCodec = "h265",
+    string? VideoCodecOptions = null,
+    DecoderBackend Decoder = DecoderBackend.Auto
 );
 
 public static class VideoPresets
@@ -114,16 +115,6 @@ public static class VideoPresets
             "av1" => 0x00617631u, // "\0av1"
             _ => 0x68323634u, // "h264"
         };
-
-    public static string FfmpegInputFormat(string? codec) =>
-        NormalizeVideoCodec(codec) switch
-        {
-            "h265" => "hevc",
-            "av1" => "ivf",
-            _ => "h264",
-        };
-
-    public static bool UsesIvfMuxing(string? codec) => NormalizeVideoCodec(codec) == "av1";
 
     public static bool TryParseExactSize(string? value, out FrameDimensions dims)
     {

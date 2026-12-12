@@ -344,7 +344,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ScheduleRestartIfStreaming();
         }
     }
-    private string _videoCodec = "h264";
+    private string _videoCodec = "h265";
 
     /// <summary>
     /// Derives the displayed stream-priority mode from which setting is left on Auto.

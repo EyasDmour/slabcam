@@ -26,7 +26,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         bool ShouldRetry,
         int RetryDelayMs,
         bool WasHealthySession,
-        bool DropCodecOptions = false
+        bool DropCodecOptions = false,
+        bool FallBackToCpuDecoder = false
     );
 
     private const int MaxStartupRetries = 2;
@@ -77,6 +78,24 @@ public sealed partial class StreamSession : IAsyncDisposable
         _videoSink = sink ?? VideoSinkFactory.CreatePlatformSink();
     }
 
+    // Instrumentation seams: with no implementation the compiler removes these calls, including
+    // their argument expressions. Local-only *.local.cs files (gitignored) may implement them.
+    partial void TraceSessionOpened(
+        StreamConfig config,
+        DecoderBackend backend,
+        FrameDimensions dims
+    );
+
+    partial void TraceDecoderWrite(long startTick, long endTick);
+
+    partial void TraceFrame(
+        long decodedTick,
+        long processedTick,
+        long deliveredTick,
+        int framesInBurst,
+        bool delivered
+    );
+
     public event Action<FrameDimensions>? StreamStarted;
     public event Action? StreamStopped;
     public event Action<string>? StreamError;
@@ -110,8 +129,6 @@ public sealed partial class StreamSession : IAsyncDisposable
         double clamped = Math.Clamp(config.InitialZoom, _zoomMin, _zoomMax);
         _currentZoom = clamped;
         _currentTorch = config.InitialTorch;
-        _openSinkDims = default;
-        _openSinkDevice = string.Empty;
         _targetZoomStep = ZoomToStep(clamped);
         Interlocked.Exchange(ref _pendingZoomEchoes, 0);
         _atZoomMin = clamped <= _zoomMin + 0.005;
@@ -172,7 +189,7 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (delta == 0)
             return;
 
-        byte msgType = delta > 0 ? (byte)0x13 : (byte)0x14;
+        byte msgType = delta > 0 ? ScrcpyControl.CameraZoomIn : ScrcpyControl.CameraZoomOut;
         int count = (int)Math.Min(Math.Abs(delta), 128);
         byte[] payload = new byte[count];
         Array.Fill(payload, msgType);
@@ -189,13 +206,14 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (_controlChannel is null || _cts is null || _cts.IsCancellationRequested)
             return;
 
-        byte[] payload = [0x12, enabled ? (byte)1 : (byte)0];
+        byte[] payload = [ScrcpyControl.CameraSetTorch, enabled ? (byte)1 : (byte)0];
         _controlChannel.Writer.TryWrite(new ControlCommand(payload));
     }
 
     public async ValueTask DisposeAsync()
     {
         await StopAsync().ConfigureAwait(false);
+        CloseSink();
         _videoSink.Dispose();
     }
 
@@ -245,6 +263,13 @@ public sealed partial class StreamSession : IAsyncDisposable
                 if (!result.ShouldRetry)
                     break;
 
+                if (result.FallBackToCpuDecoder)
+                {
+                    config = config with { Decoder = DecoderBackend.Cpu };
+                    await Task.Delay(result.RetryDelayMs, ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (result.DropCodecOptions)
                 {
                     config = config with { VideoCodecOptions = null };
@@ -264,10 +289,45 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         finally
         {
-            _videoSink.Close();
-            _openSinkDims = default;
-            _openSinkDevice = string.Empty;
+            CloseSink();
             StreamStopped?.Invoke();
+        }
+    }
+
+    private void EnsureSinkOpen(StreamConfig config, FrameDimensions dims)
+    {
+        if (_videoSink.IsOpen && _openSinkDims == dims && _openSinkDevice == config.VirtualDevice)
+            return;
+
+        double fps = config.TargetFps > 0 ? config.TargetFps : 30.0;
+        if (
+            _videoSink.Open(config.VirtualDevice, dims.Width, dims.Height, fps) is SinkOpenError err
+        )
+            throw new InvalidOperationException(err.Message);
+
+        _openSinkDims = dims;
+        _openSinkDevice = config.VirtualDevice;
+    }
+
+    private void CloseSink()
+    {
+        _videoSink.Close();
+        _openSinkDims = default;
+        _openSinkDevice = string.Empty;
+    }
+
+    private static async Task ObserveQuietlyAsync(Task? task)
+    {
+        if (task is null)
+            return;
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+            when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // The decoder was torn down on purpose.
         }
     }
 
@@ -281,7 +341,8 @@ public sealed partial class StreamSession : IAsyncDisposable
     )
     {
         Process? serverProc = null;
-        Process? ffmpegProc = null;
+        DecoderPipe? decoder = null;
+        Task? decodeTask = null;
         TcpClient? videoClient = null;
         TcpClient? controlClient = null;
         Task? controlWriterTask = null;
@@ -342,6 +403,13 @@ public sealed partial class StreamSession : IAsyncDisposable
                     return new AttemptResult(true, delayMs, false);
                 }
             }
+
+            // A hardware decoder that died or never produced a frame gets one retry on the CPU.
+            if (
+                decoder is { Backend: not DecoderBackend.Cpu, FramesDecoded: 0 } failed
+                && (failed.HasExited || ex is DecoderStalledException)
+            )
+                return new AttemptResult(true, 300, false, FallBackToCpuDecoder: true);
 
             if (
                 !sessionOpened
@@ -461,11 +529,10 @@ public sealed partial class StreamSession : IAsyncDisposable
             );
 
             string videoCodec = VideoPresets.NormalizeVideoCodec(config.VideoCodec);
-            bool useIvf = VideoPresets.UsesIvfMuxing(videoCodec);
-            const int IvfFileHeaderSize = 32;
-            const int IvfFrameHeaderSize = 12;
+            DecoderBackend backend = FfmpegDecoder.Resolve(config.Decoder, videoCodec);
+            int streamFps = config.TargetFps > 0 ? config.TargetFps : 30;
 
-            byte[] headerBuf = new byte[12];
+            byte[] headerBuf = new byte[ScrcpyPacketHeader.Size];
             await ReadExactAsync(videoStream, headerBuf.AsMemory(0, 4), ct).ConfigureAwait(false);
             uint receivedCodecId = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
 
@@ -475,196 +542,116 @@ public sealed partial class StreamSession : IAsyncDisposable
                 );
 
             FrameDimensions streamDims = default;
-            byte[] pktBuf = new byte[1024 * 1024];
-            Task? decodeTask = null;
-            ulong ivfFrameIndex = 0;
-            long bwWindowStart = Stopwatch.GetTimestamp();
+            byte[] configBuf = [];
+            long sessionOriginTick = Stopwatch.GetTimestamp();
+            long bwWindowStart = sessionOriginTick;
             long bwBytes = 0;
-            long lastPktTick = 0;
-            int pktCount = 0;
-            int pktMaxSize = 0;
-            double pktMaxGapMs = 0;
+            // ~3 s of packets without a single decoded frame means the hardware decoder is broken.
+            long stallPacketLimit = streamFps * 3L;
 
             while (!ct.IsCancellationRequested)
             {
                 await ReadExactAsync(videoStream, headerBuf, ct).ConfigureAwait(false);
-                uint w0 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
-                uint w1 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(4, 4));
-                uint w2 = BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(8, 4));
-                bool isSession = (w0 & 0x80000000u) != 0;
+                var header = ScrcpyPacketHeader.Parse(headerBuf);
 
-                if (isSession)
+                if (header.IsSession)
                 {
-                    int w = (int)w1;
-                    int h = (int)w2;
-
-                    if (w <= 0 || h <= 0 || w > 8192 || h > 8192)
+                    FrameDimensions dims = header.SessionDimensions;
+                    if (!dims.IsValid || dims.Width > 8192 || dims.Height > 8192)
                         throw new InvalidOperationException(
-                            $"Invalid camera session resolution: {w}x{h}"
+                            $"Invalid camera session resolution: {dims.Width}x{dims.Height}"
                         );
 
-                    if (
-                        !_videoSink.IsOpen
-                        || _openSinkDims.Width != w
-                        || _openSinkDims.Height != h
-                        || _openSinkDevice != config.VirtualDevice
-                    )
-                    {
-                        double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
-                        if (
-                            _videoSink.Open(config.VirtualDevice, w, h, sinkFps)
-                            is SinkOpenError sinkErr
-                        )
-                            throw new InvalidOperationException(sinkErr.Message);
+                    EnsureSinkOpen(config, dims);
 
-                        _openSinkDims = new FrameDimensions(w, h);
-                        _openSinkDevice = config.VirtualDevice;
+                    if (decoder is null || decoder.Dimensions != dims)
+                    {
+                        // A size change mid-attempt needs a decoder (and frame reader) sized for it.
+                        if (decoder is not null)
+                        {
+                            decoder.Dispose();
+                            await ObserveQuietlyAsync(decodeTask).ConfigureAwait(false);
+                        }
+
+                        decoder = await DecoderPipe
+                            .StartAsync(ffmpegBin, videoCodec, backend, dims, streamFps, ct)
+                            .ConfigureAwait(false);
+                        DecoderPipe started = decoder;
+                        ffmpegErrTask = DrainFfmpegErrorsAsync(
+                            started.Process,
+                            UpdateErrorTail,
+                            attemptCt
+                        );
+                        decodeTask = Task.Run(
+                            () => ReadDecodedFramesAsync(started, attemptCt),
+                            attemptCt
+                        );
                     }
 
-                    if (!sessionOpened || streamDims.Width != w || streamDims.Height != h)
+                    if (!sessionOpened || streamDims != dims)
                     {
                         sessionOpened = true;
                         openedAtTick = Stopwatch.GetTimestamp();
-                        streamDims = new FrameDimensions(w, h);
-                        if (ffmpegProc is null)
-                        {
-                            ffmpegProc = StartFfmpegDecoder(ffmpegBin, videoCodec);
-                            ffmpegErrTask = DrainFfmpegErrorsAsync(
-                                ffmpegProc,
-                                UpdateErrorTail,
-                                attemptCt
-                            );
-                            decodeTask = Task.Run(
-                                () => ReadDecodedFramesAsync(ffmpegProc, streamDims, attemptCt),
-                                attemptCt
-                            );
-
-                            if (useIvf)
-                            {
-                                byte[] ivfHeader = new byte[IvfFileHeaderSize];
-                                double sinkFps = config.TargetFps > 0 ? config.TargetFps : 30.0;
-                                WriteIvfFileHeader(
-                                    ivfHeader,
-                                    "AV01",
-                                    w,
-                                    h,
-                                    (uint)Math.Max(1, (int)Math.Round(sinkFps))
-                                );
-                                await ffmpegProc
-                                    .StandardInput.BaseStream.WriteAsync(ivfHeader, ct)
-                                    .ConfigureAwait(false);
-                                await ffmpegProc
-                                    .StandardInput.BaseStream.FlushAsync(ct)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-
+                        streamDims = dims;
+                        TraceSessionOpened(config, backend, dims);
                         StreamStarted?.Invoke(streamDims);
                     }
+
+                    continue;
                 }
-                else
+
+                int pktSize = header.PacketSize;
+                if (pktSize < 0 || pktSize > 32 * 1024 * 1024)
+                    throw new InvalidOperationException(
+                        $"Corrupt video packet size ({pktSize} bytes)."
+                    );
+                if (pktSize == 0)
+                    continue;
+                if (decoder is null)
+                    throw new InvalidOperationException(
+                        "Video packet received before the session header."
+                    );
+
+                if (header.IsConfig)
                 {
-                    int pktSize = (int)w2;
-                    if (pktSize < 0 || pktSize > 32 * 1024 * 1024)
-                        throw new InvalidOperationException(
-                            $"Corrupt video packet size ({pktSize} bytes)."
-                        );
-
-                    int headerOffset = useIvf ? IvfFrameHeaderSize : 0;
-                    if (headerOffset + pktSize > pktBuf.Length)
-                        pktBuf = new byte[headerOffset + pktSize];
-
-                    if (pktSize > 0)
-                    {
-                        await ReadExactAsync(
-                                videoStream,
-                                pktBuf.AsMemory(headerOffset, pktSize),
-                                ct
-                            )
-                            .ConfigureAwait(false);
-                        long nowPkt = Stopwatch.GetTimestamp();
-                        if (lastPktTick != 0)
-                        {
-                            double gap = Stopwatch
-                                .GetElapsedTime(lastPktTick, nowPkt)
-                                .TotalMilliseconds;
-                            if (gap > pktMaxGapMs)
-                                pktMaxGapMs = gap;
-                            if (gap > 150.0) { }
-                        }
-                        lastPktTick = nowPkt;
-                        pktCount++;
-                        if (pktSize > pktMaxSize)
-                            pktMaxSize = pktSize;
-                        bwBytes += pktSize;
-                        double bwElapsedSec = Stopwatch
-                            .GetElapsedTime(bwWindowStart, nowPkt)
-                            .TotalSeconds;
-                        if (bwElapsedSec >= 1.0)
-                        {
-                            double mbps = (bwBytes * 8.0) / (bwElapsedSec * 1_000_000.0);
-
-                            bwBytes = 0;
-                            pktCount = 0;
-                            pktMaxSize = 0;
-                            pktMaxGapMs = 0;
-                            bwWindowStart = nowPkt;
-                            LiveBandwidthMbpsChanged?.Invoke(mbps);
-                        }
-
-                        if (ffmpegProc is { HasExited: false })
-                        {
-                            if (useIvf)
-                            {
-                                // Android MediaCodec AV1 emits a 4-byte av1C config packet (0x81...)
-                                // first; strip it because libdav1d expects raw AV1 OBUs inside IVF.
-                                int strip = GetAv1ConfigHeaderStripLength(
-                                    pktBuf.AsSpan(headerOffset, pktSize)
-                                );
-                                int payloadLen = pktSize - strip;
-                                if (payloadLen > 0)
-                                {
-                                    WriteIvfFrameHeader(
-                                        pktBuf.AsSpan(strip, IvfFrameHeaderSize),
-                                        payloadLen,
-                                        ivfFrameIndex++
-                                    );
-                                    await ffmpegProc
-                                        .StandardInput.BaseStream.WriteAsync(
-                                            pktBuf.AsMemory(strip, IvfFrameHeaderSize + payloadLen),
-                                            ct
-                                        )
-                                        .ConfigureAwait(false);
-                                    await ffmpegProc
-                                        .StandardInput.BaseStream.FlushAsync(ct)
-                                        .ConfigureAwait(false);
-                                }
-                            }
-                            else
-                            {
-                                await ffmpegProc
-                                    .StandardInput.BaseStream.WriteAsync(
-                                        pktBuf.AsMemory(0, pktSize),
-                                        ct
-                                    )
-                                    .ConfigureAwait(false);
-                                await ffmpegProc
-                                    .StandardInput.BaseStream.FlushAsync(ct)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-                        else if (ffmpegProc is { HasExited: true })
-                        {
-                            throw new InvalidOperationException(
-                                $"ffmpeg decoder exited unexpectedly (code {ffmpegProc.ExitCode})."
-                            );
-                        }
-                    }
+                    if (configBuf.Length < pktSize)
+                        configBuf = new byte[pktSize];
+                    await ReadExactAsync(videoStream, configBuf.AsMemory(0, pktSize), ct)
+                        .ConfigureAwait(false);
+                    decoder.SetPendingConfig(configBuf.AsSpan(0, pktSize));
+                    continue;
                 }
+
+                await ReadExactAsync(videoStream, decoder.BeginPacket(pktSize), ct)
+                    .ConfigureAwait(false);
+                long arrivalTick = Stopwatch.GetTimestamp();
+
+                bwBytes += pktSize;
+                TimeSpan bwElapsed = Stopwatch.GetElapsedTime(bwWindowStart, arrivalTick);
+                if (bwElapsed.TotalSeconds >= 1.0)
+                {
+                    LiveBandwidthMbpsChanged?.Invoke(
+                        bwBytes * 8.0 / (bwElapsed.TotalSeconds * 1_000_000.0)
+                    );
+                    bwBytes = 0;
+                    bwWindowStart = arrivalTick;
+                }
+
+                if (decoder.HasExited)
+                    throw new InvalidOperationException(
+                        $"ffmpeg decoder exited unexpectedly (code {decoder.Process.ExitCode})."
+                    );
+                if (decoder.FramesDecoded == 0 && decoder.PacketsFed >= stallPacketLimit)
+                    throw new DecoderStalledException(
+                        $"The {backend} decoder produced no frames; it may not support {videoCodec} here."
+                    );
+
+                long writeStart = Stopwatch.GetTimestamp();
+                await decoder.SendPacketAsync(ct).ConfigureAwait(false);
+                TraceDecoderWrite(writeStart, Stopwatch.GetTimestamp());
             }
 
-            if (decodeTask is not null)
-                await decodeTask.ConfigureAwait(false);
+            await ObserveQuietlyAsync(decodeTask).ConfigureAwait(false);
 
             bool wasHealthy =
                 sessionOpened
@@ -686,7 +673,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             _pipeline.ResetAll();
             controlClient?.Dispose();
             videoClient?.Dispose();
-            KillProcess(ffmpegProc);
+            decoder?.Dispose();
             StopServerProcess(serverProc, config.TargetFps > 60 ? 3500 : 1500);
 
             if (
@@ -740,12 +727,9 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 
-    private async Task ReadDecodedFramesAsync(
-        Process ffmpegProc,
-        FrameDimensions dims,
-        CancellationToken ct
-    )
+    private async Task ReadDecodedFramesAsync(DecoderPipe decoder, CancellationToken ct)
     {
+        FrameDimensions dims = decoder.Dimensions;
         int frameBytes = dims.Yuv420Length;
         if (_rawAccum.Length < frameBytes * 2)
             _rawAccum = new byte[frameBytes * 2];
@@ -768,9 +752,7 @@ public sealed partial class StreamSession : IAsyncDisposable
         long fpsWindowStart = sessionStartTick;
         long previewLastTick = 0;
         int fpsFrames = 0;
-        int burstDropped = 0;
-        int sinkFails = 0;
-        Stream stdout = ffmpegProc.StandardOutput.BaseStream;
+        Stream stdout = decoder.Process.StandardOutput.BaseStream;
 
         try
         {
@@ -793,8 +775,8 @@ public sealed partial class StreamSession : IAsyncDisposable
 
                 // Keep only the newest complete frame if the decoder burst multiple frames.
                 int numFrames = buffered / frameBytes;
-                if (numFrames > 1)
-                    burstDropped += numFrames - 1;
+                decoder.OnFramesDecoded(numFrames);
+                long decodedTick = Stopwatch.GetTimestamp();
                 int latestOffset = (numFrames - 1) * frameBytes;
                 int remainder = buffered - numFrames * frameBytes;
 
@@ -814,8 +796,15 @@ public sealed partial class StreamSession : IAsyncDisposable
                     out bool anyEffectApplied
                 );
 
-                if (!_videoSink.WriteFrame(processed))
-                    sinkFails++;
+                long processedTick = Stopwatch.GetTimestamp();
+                bool delivered = _videoSink.WriteFrame(processed);
+                TraceFrame(
+                    decodedTick,
+                    processedTick,
+                    Stopwatch.GetTimestamp(),
+                    numFrames,
+                    delivered
+                );
 
                 fpsFrames += numFrames;
                 double fpsElapsedSec = Stopwatch.GetElapsedTime(fpsWindowStart).TotalSeconds;
@@ -824,8 +813,6 @@ public sealed partial class StreamSession : IAsyncDisposable
                     double fps = fpsFrames / fpsElapsedSec;
 
                     fpsFrames = 0;
-                    burstDropped = 0;
-                    sinkFails = 0;
                     fpsWindowStart = Stopwatch.GetTimestamp();
                     LiveFpsChanged?.Invoke(fps);
                 }
@@ -1038,117 +1025,6 @@ public sealed partial class StreamSession : IAsyncDisposable
             serverArgs.Add("camera_torch=true");
 
         return serverArgs;
-    }
-
-    internal static int GetAv1ConfigHeaderStripLength(ReadOnlySpan<byte> packet) =>
-        packet.Length >= 4 && packet[0] == 0x81 ? 4 : 0;
-
-    internal static void WriteIvfFileHeader(
-        Span<byte> dst,
-        string fourCc,
-        int width,
-        int height,
-        uint fps
-    )
-    {
-        dst[0] = (byte)'D';
-        dst[1] = (byte)'K';
-        dst[2] = (byte)'I';
-        dst[3] = (byte)'F';
-        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(4, 2), 0);
-        BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(6, 2), 32);
-        Encoding.ASCII.GetBytes(fourCc.AsSpan(0, 4), dst.Slice(8, 4));
-        BinaryPrimitives.WriteUInt16LittleEndian(
-            dst.Slice(12, 2),
-            (ushort)Math.Clamp(width, 1, ushort.MaxValue)
-        );
-        BinaryPrimitives.WriteUInt16LittleEndian(
-            dst.Slice(14, 2),
-            (ushort)Math.Clamp(height, 1, ushort.MaxValue)
-        );
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(16, 4), Math.Max(1u, fps));
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(20, 4), 1u);
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(24, 4), 0u);
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(28, 4), 0u);
-    }
-
-    internal static void WriteIvfFrameHeader(Span<byte> dst, int frameSize, ulong pts)
-    {
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(0, 4), (uint)frameSize);
-        BinaryPrimitives.WriteUInt64LittleEndian(dst.Slice(4, 8), pts);
-    }
-
-    private static Process StartFfmpegDecoder(string ffmpegBin, string videoCodec)
-    {
-        string inputFormat = VideoPresets.FfmpegInputFormat(videoCodec);
-        List<string> args =
-        [
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-flags",
-            "low_delay",
-            "-fpsprobesize",
-            "0",
-            "-analyzeduration",
-            "100000",
-            "-f",
-            inputFormat,
-            "-i",
-            "pipe:0",
-            "-fps_mode",
-            "passthrough",
-        ];
-
-        if (VideoPresets.UsesIvfMuxing(videoCodec))
-        {
-            args.Add("-enc_time_base");
-            args.Add("demux");
-        }
-
-        args.AddRange(["-f", "rawvideo", "-pix_fmt", "yuv420p", "-flush_packets", "1", "pipe:1"]);
-
-        ProcessStartInfo psi = ToolPaths.CreateStartInfo(ffmpegBin, args);
-        psi.RedirectStandardInput = true;
-        Process proc = Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to start ffmpeg video decoder.");
-        if (OperatingSystem.IsLinux())
-        {
-            TryExpandLinuxPipeBuffer(proc.StandardInput.BaseStream, 256 * 1024);
-            TryExpandLinuxPipeBuffer(proc.StandardOutput.BaseStream, 1024 * 1024);
-        }
-        return proc;
-    }
-
-    private const int LinuxFSetPipeSz = 1031;
-
-    [SupportedOSPlatform("linux")]
-    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
-    private static partial int LinuxFcntl(int fd, int cmd, int arg);
-
-    [SupportedOSPlatform("linux")]
-    private static void TryExpandLinuxPipeBuffer(Stream stream, int sizeBytes)
-    {
-        if (stream is not FileStream fs)
-            return;
-
-        bool refAdded = false;
-        try
-        {
-            fs.SafeFileHandle.DangerousAddRef(ref refAdded);
-            int fd = (int)fs.SafeFileHandle.DangerousGetHandle();
-            if (fd >= 0)
-                _ = LinuxFcntl(fd, LinuxFSetPipeSz, sizeBytes);
-        }
-        catch
-        {
-            // Best-effort pipe buffer tuning; falls back to OS default if capped.
-        }
-        finally
-        {
-            if (refAdded)
-                fs.SafeFileHandle.DangerousRelease();
-        }
     }
 
     private static async Task DrainServerStreamAsync(
@@ -1500,3 +1376,6 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
     }
 }
+
+/// <summary>The decoder accepted packets for seconds without producing a single frame.</summary>
+internal sealed class DecoderStalledException(string message) : Exception(message);

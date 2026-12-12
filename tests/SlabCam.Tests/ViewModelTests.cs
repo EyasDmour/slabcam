@@ -204,10 +204,7 @@ public sealed class ViewModelTests
         foreach (var property in typeof(Labels).GetProperties())
         {
             string? value = property.GetValue(labels) as string;
-            Assert.False(
-                string.IsNullOrWhiteSpace(value),
-                $"Empty Labels.{property.Name}"
-            );
+            Assert.False(string.IsNullOrWhiteSpace(value), $"Empty Labels.{property.Name}");
         }
     }
 
@@ -335,15 +332,8 @@ public sealed class ViewModelTests
         Assert.Equal(0x68323634u, VideoPresets.ScrcpyCodecId("h264"));
         Assert.Equal(0x68323635u, VideoPresets.ScrcpyCodecId("h265"));
         Assert.Equal(0x00617631u, VideoPresets.ScrcpyCodecId("av1"));
-        Assert.Equal("h264", VideoPresets.FfmpegInputFormat("h264"));
-        Assert.Equal("hevc", VideoPresets.FfmpegInputFormat("h265"));
-        Assert.Equal("ivf", VideoPresets.FfmpegInputFormat("av1"));
-        Assert.False(VideoPresets.UsesIvfMuxing("h264"));
-        Assert.False(VideoPresets.UsesIvfMuxing("h265"));
-        Assert.True(VideoPresets.UsesIvfMuxing("av1"));
-
-        byte[] fileHdr = new byte[32];
-        StreamSession.WriteIvfFileHeader(fileHdr, "AV01", 1920, 1080, 60);
+        byte[] fileHdr = IvfFramer.CreateFileHeader("AV01", 1920, 1080, 60);
+        Assert.Equal(32, fileHdr.Length);
         Assert.Equal("DKIF", Encoding.ASCII.GetString(fileHdr, 0, 4));
         Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(4, 2)));
         Assert.Equal((ushort)32, BinaryPrimitives.ReadUInt16LittleEndian(fileHdr.AsSpan(6, 2)));
@@ -354,7 +344,7 @@ public sealed class ViewModelTests
         Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(fileHdr.AsSpan(20, 4)));
 
         byte[] frameHdr = new byte[12];
-        StreamSession.WriteIvfFrameHeader(frameHdr, 4321, 7ul);
+        IvfFramer.WriteFrameHeader(frameHdr, 4321, 7ul);
         Assert.Equal(4321u, BinaryPrimitives.ReadUInt32LittleEndian(frameHdr.AsSpan(0, 4)));
         Assert.Equal(7ul, BinaryPrimitives.ReadUInt64LittleEndian(frameHdr.AsSpan(4, 8)));
 
@@ -377,11 +367,11 @@ public sealed class ViewModelTests
         vm.ShowFunEffects = true;
         Assert.True(vm.ShowFunEffects);
 
-        Assert.Equal("h264", vm.VideoCodec);
+        Assert.Equal("h265", vm.VideoCodec);
         Assert.Equal(["h264", "h265", "av1"], vm.CodecOptions.Select(o => o.Key).ToArray());
 
-        vm.VideoCodec = "h265";
-        Assert.Equal("h265", vm.SelectedCodec?.Key);
+        vm.VideoCodec = "h264";
+        Assert.Equal("h264", vm.SelectedCodec?.Key);
         vm.SelectedCodec = vm.CodecOptions[2];
         Assert.Equal("av1", vm.VideoCodec);
     }
