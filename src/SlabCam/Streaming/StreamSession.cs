@@ -51,6 +51,7 @@ public sealed partial class StreamSession : IAsyncDisposable
     private string? _adbBin;
     private string? _activeSerial;
     private int _forwardPort;
+    private bool _keepOutputOpen;
     private FrameDimensions _openSinkDims;
     private string _openSinkDevice = string.Empty;
     private double _currentZoom = 1.0;
@@ -145,11 +146,15 @@ public sealed partial class StreamSession : IAsyncDisposable
         _runTask = Task.Run(() => RunAsync(config, _cts.Token));
     }
 
-    public async Task StopAsync()
+    /// <param name="keepOutputOpen">
+    /// Keep the virtual camera open for an immediate restart, so apps reading it keep their feed.
+    /// </param>
+    public async Task StopAsync(bool keepOutputOpen = false)
     {
         if (_cts is null)
             return;
 
+        _keepOutputOpen = keepOutputOpen;
         await _cts.CancelAsync().ConfigureAwait(false);
         _controlChannel?.Writer.TryComplete();
 
@@ -169,6 +174,7 @@ public sealed partial class StreamSession : IAsyncDisposable
             }
         }
 
+        _keepOutputOpen = false;
         _cts.Dispose();
         _cts = null;
         _runTask = null;
@@ -297,7 +303,8 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         finally
         {
-            CloseSink();
+            if (!_keepOutputOpen)
+                CloseSink();
             StreamStopped?.Invoke();
         }
     }
@@ -315,6 +322,13 @@ public sealed partial class StreamSession : IAsyncDisposable
 
         _openSinkDims = dims;
         _openSinkDevice = config.VirtualDevice;
+    }
+
+    /// <summary>Closes the virtual camera device if a stopped session left it open.</summary>
+    public void ReleaseOutput()
+    {
+        if (!IsRunning)
+            CloseSink();
     }
 
     private void CloseSink()

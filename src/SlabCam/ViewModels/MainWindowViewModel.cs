@@ -536,12 +536,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _session.Start(config);
     }
 
-    public async Task StopStreamAsync()
+    public async Task StopStreamAsync(bool keepOutputOpen = false)
     {
         CancelRestartDebounce();
         if (_session.IsRunning)
-            await _session.StopAsync();
-        else if (IsStarting || IsStreaming)
+        {
+            await _session.StopAsync(keepOutputOpen);
+            return;
+        }
+
+        // Not running: release a device a settings restart held open but never resumed.
+        if (!keepOutputOpen)
+            _session.ReleaseOutput();
+
+        if (IsStarting || IsStreaming)
         {
             IsStarting = false;
             IsStreaming = false;
@@ -1034,7 +1042,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     if (!cts.IsCancellationRequested && IsStreamingOrStarting)
                     {
                         _pendingRestart = true;
-                        await StopStreamAsync();
+                        await StopStreamAsync(keepOutputOpen: true);
                     }
                 });
             }
