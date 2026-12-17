@@ -28,6 +28,7 @@ internal sealed partial class DecoderPipe : IDisposable
 
     public DecoderBackend Backend { get; }
     public FrameDimensions Dimensions { get; }
+    public bool OutputsNv12 => FfmpegDecoder.OutputsNv12(Backend);
     public Process Process => _process;
     public bool HasExited => _process.HasExited;
     public long PacketsFed => Interlocked.Read(ref _packetsFed);

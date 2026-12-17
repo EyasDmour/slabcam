@@ -57,6 +57,13 @@ public sealed record DeviceInfo(
     string Label
 );
 
+/// <summary>A service a phone advertises on the local network for wireless debugging.</summary>
+public sealed record MdnsService(string Name, string Type, string Address)
+{
+    /// <summary>Advertised while the phone's pairing screen is open.</summary>
+    public const string PairingType = "_adb-tls-pairing._tcp";
+}
+
 public sealed record HighSpeedCameraMode(FrameDimensions Size, IReadOnlyList<int> FpsValues);
 
 public enum StreamPriority
@@ -90,7 +97,7 @@ public sealed record StreamConfig(
     string ResolutionPreset,
     int TargetFps,
     int BitrateBps,
-    int CaptureOrientation,
+    string CaptureOrientation,
     double InitialZoom,
     double ZoomMin,
     double ZoomMax,
@@ -117,6 +124,40 @@ public static class VideoPresets
             "av1" => 0x00617631u, // "\0av1"
             _ => 0x68323634u, // "h264"
         };
+
+    /// <summary>
+    /// Computes scrcpy's <c>capture_orientation</c> value for Portrait, Flip 180°, and Mirror.
+    /// scrcpy's <c>flip&lt;deg&gt;</c> flips horizontally before rotating clockwise, so rotating by
+    /// <c>deg</c> then mirroring horizontally equals <c>flip((360 - deg) % 360)</c>.
+    /// </summary>
+    public static string BuildCaptureOrientation(
+        bool portrait,
+        string cameraFacing,
+        bool mirror,
+        bool flip180
+    )
+    {
+        int baseOrient = portrait ? (cameraFacing == "front" ? 270 : 90) : 0;
+        int rot = (baseOrient + (flip180 ? 180 : 0)) % 360;
+        if (!mirror)
+        {
+            return rot switch
+            {
+                90 => "90",
+                180 => "180",
+                270 => "270",
+                _ => string.Empty,
+            };
+        }
+
+        return ((360 - rot) % 360) switch
+        {
+            90 => "flip90",
+            180 => "flip180",
+            270 => "flip270",
+            _ => "flip0",
+        };
+    }
 
     public static bool TryParseExactSize(string? value, out FrameDimensions dims)
     {

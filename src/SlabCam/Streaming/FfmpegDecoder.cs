@@ -42,6 +42,14 @@ internal static class FfmpegDecoder
         return DecoderBackend.Cpu;
     }
 
+    /// <summary>
+    /// Hardware decoders (NVDEC, VA-API, D3D11VA) natively output NV12; asking ffmpeg for yuv420p
+    /// inserts a multi-threaded CPU swscale filtergraph on every frame. Outputting NV12 lets ffmpeg
+    /// skip swscale entirely while SlabCam de-interleaves UV in-process with SIMD.
+    /// </summary>
+    public static bool OutputsNv12(DecoderBackend backend) =>
+        backend is DecoderBackend.Cuda or DecoderBackend.Vaapi or DecoderBackend.D3D11va;
+
     /// <summary>The ffmpeg arguments for a resolved (non-Auto) backend.</summary>
     public static List<string> BuildArguments(string videoCodec, DecoderBackend backend)
     {
@@ -78,6 +86,8 @@ internal static class FfmpegDecoder
             DecoderName(videoCodec, backend),
             "-i",
             "pipe:0",
+            "-filter_threads",
+            "1",
             "-fps_mode",
             "passthrough",
             "-enc_time_base",
@@ -85,7 +95,7 @@ internal static class FfmpegDecoder
             "-f",
             "rawvideo",
             "-pix_fmt",
-            "yuv420p",
+            OutputsNv12(backend) ? "nv12" : "yuv420p",
             "-flush_packets",
             "1",
             "pipe:1",

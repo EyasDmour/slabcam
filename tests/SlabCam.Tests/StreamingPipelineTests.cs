@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using SlabCam.Effects;
 using SlabCam.Models;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
@@ -62,6 +63,7 @@ public sealed class StreamingPipelineTests
     [Theory]
     [InlineData("h265", DecoderBackend.Cuda, "cuda", "hevc")]
     [InlineData("h264", DecoderBackend.Vaapi, "vaapi", "h264")]
+    [InlineData("h265", DecoderBackend.D3D11va, "d3d11va", "hevc")]
     [InlineData("av1", DecoderBackend.Cuda, "cuda", "av1")]
     [InlineData("av1", DecoderBackend.Cpu, null, "libdav1d")]
     public void DecoderArgumentsFrameAsIvfAndNameTheDecoder(
@@ -84,6 +86,11 @@ public sealed class StreamingPipelineTests
         {
             Assert.Equal(hwaccel, args[args.IndexOf("-hwaccel") + 1]);
         }
+        Assert.Equal("1", args[args.IndexOf("-filter_threads") + 1]);
+        Assert.Equal(
+            FfmpegDecoder.OutputsNv12(backend) ? "nv12" : "yuv420p",
+            args[args.IndexOf("-pix_fmt") + 1]
+        );
         Assert.Equal("pipe:1", args[^1]);
         Assert.Throws<ArgumentException>(() =>
             FfmpegDecoder.BuildArguments(codec, DecoderBackend.Auto)
@@ -163,6 +170,27 @@ public sealed class StreamingPipelineTests
     }
 
     [Fact]
+    public void LatencyGuardRespectsCooldownBetweenResets()
+    {
+        var guard = new LatencyGuard(frameIntervalMs: 20, keyFrameRetryMs: 2000);
+        // Triggers catch-up at t = 500, then resumes on a fresh keyframe at t = 600.
+        Assert.Equal(PacketVerdict.DropAndRequestKeyFrame, guard.Evaluate(500, 0, false, 60));
+        Assert.Equal(PacketVerdict.Forward, guard.Evaluate(600, 580_000, true, 0));
+        Assert.False(guard.IsCatchingUp);
+
+        // Sustained lag immediately after resume waits until keyFrameRetryMs has elapsed.
+        Assert.Equal(PacketVerdict.Forward, guard.Evaluate(1200, 580_000, false, 60));
+        Assert.False(guard.IsCatchingUp);
+
+        // Once keyFrameRetryMs has elapsed from t = 500, a new catch-up cycle is allowed.
+        Assert.Equal(
+            PacketVerdict.DropAndRequestKeyFrame,
+            guard.Evaluate(2550, 580_000, false, 60)
+        );
+        Assert.True(guard.IsCatchingUp);
+    }
+
+    [Fact]
     public void OtherOpenersAreFoundThroughProcFdLinks()
     {
         if (!OperatingSystem.IsLinux())
@@ -188,5 +216,60 @@ public sealed class StreamingPipelineTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task ConcurrentStopAsyncCallsDoNotThrow()
+    {
+        var session = new StreamSession(new EffectPipeline([]), new DummySink());
+        var config = new StreamConfig(
+            Serial: "fake-serial",
+            ScrcpyVersion: "5.0.1",
+            ServerJarPath: "/nonexistent/scrcpy-server.jar",
+            VirtualDevice: "/dev/null",
+            CameraId: "0",
+            CameraFacing: "back",
+            AspectRatio: "16:9",
+            ResolutionPreset: "1080p",
+            TargetFps: 30,
+            BitrateBps: 8_000_000,
+            CaptureOrientation: "",
+            InitialZoom: 1.0,
+            ZoomMin: 0.6,
+            ZoomMax: 30.0,
+            InitialTorch: false
+        );
+
+        for (int i = 0; i < 20; i++)
+        {
+            session.Start(config);
+            await Task.WhenAll(
+                session.StopAsync(keepOutputOpen: true),
+                session.StopAsync(keepOutputOpen: true),
+                session.StopAsync(keepOutputOpen: false)
+            );
+            Assert.False(session.IsRunning);
+        }
+
+        await session.DisposeAsync();
+    }
+
+    private sealed class DummySink : IVideoSink
+    {
+        public bool IsOpen { get; private set; }
+        public string DevicePath { get; private set; } = string.Empty;
+
+        public SinkOpenResult Open(string devicePath, int width, int height, double fps)
+        {
+            IsOpen = true;
+            DevicePath = devicePath;
+            return new SinkOpened();
+        }
+
+        public bool WriteFrame(ReadOnlySpan<byte> yuv420) => true;
+
+        public void Close() => IsOpen = false;
+
+        public void Dispose() => Close();
     }
 }

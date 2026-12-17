@@ -34,7 +34,7 @@ internal sealed class LatencyGuard(
     private double _baselineOffsetMs = double.PositiveInfinity;
     private double _baselineAtMs;
     private double? _overBudgetSinceMs;
-    private double _lastKeyFrameRequestMs;
+    private double _lastKeyFrameRequestMs = double.NegativeInfinity;
 
     public bool IsCatchingUp { get; private set; }
 
@@ -69,6 +69,9 @@ internal sealed class LatencyGuard(
 
         _overBudgetSinceMs ??= nowMs;
         if (nowMs - _overBudgetSinceMs.Value < sustainMs && LastLagMs < hardLimitMs)
+            return PacketVerdict.Forward;
+
+        if (nowMs - _lastKeyFrameRequestMs < keyFrameRetryMs)
             return PacketVerdict.Forward;
 
         IsCatchingUp = true;

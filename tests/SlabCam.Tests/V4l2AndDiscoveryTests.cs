@@ -10,6 +10,79 @@ namespace SlabCam.Tests;
 public sealed class V4l2AndDiscoveryTests
 {
     [Fact]
+    public void MdnsServicesParseWhetherAdbUsesTabsOrAlignedColumns()
+    {
+        // Newer adb separates columns with tabs, older adb pads them, and Windows ends lines with CRLF.
+        string output =
+            "List of discovered mdns services\r\n"
+            + "adb-68260DLKY001UE-5prclA\t_adb-tls-connect._tcp\t10.11.41.21:38937\r\n"
+            + "studio-g@<xeYnap/          _adb-tls-pairing._tcp  192.168.86.39:55861\r\n";
+
+        Assert.Equal(
+            [
+                new MdnsService(
+                    "adb-68260DLKY001UE-5prclA",
+                    "_adb-tls-connect._tcp",
+                    "10.11.41.21:38937"
+                ),
+                new MdnsService(
+                    "studio-g@<xeYnap/",
+                    MdnsService.PairingType,
+                    "192.168.86.39:55861"
+                ),
+            ],
+            AdbDiscoveryService.ParseMdnsServices(output)
+        );
+        Assert.Empty(AdbDiscoveryService.ParseMdnsServices("ERROR: mdns discovery disabled"));
+    }
+
+    [Fact]
+    public void PairOutputSaysWhetherItWorkedInPlainWords()
+    {
+        Assert.Equal(
+            (true, "Successfully paired to 10.0.0.5:37123 [guid=adb-R5CX-AbCdEf]"),
+            AdbDiscoveryService.ParsePairOutput(
+                "Successfully paired to 10.0.0.5:37123 [guid=adb-R5CX-AbCdEf]\n"
+            )
+        );
+        // As adb prints them, starting its server first when it isn't running.
+        Assert.Equal(
+            (false, "Wrong password or connection was dropped"),
+            AdbDiscoveryService.ParsePairOutput(
+                "* daemon started successfully\nFailed: Wrong password or connection was dropped.\n"
+            )
+        );
+        Assert.Equal(
+            (false, "protocol fault (couldn't read status message): Success"),
+            AdbDiscoveryService.ParsePairOutput(
+                "error: protocol fault (couldn't read status message): Success\r\n"
+            )
+        );
+        Assert.Equal((false, ""), AdbDiscoveryService.ParsePairOutput(""));
+    }
+
+    [Fact]
+    public void ThePipeWireCameraPointsAtTheLoopbackAndOutlivesPwCli()
+    {
+        Assert.Equal("slabcam-video10", PipeWireCamera.NodeName("/dev/video10"));
+        string props = PipeWireCamera.NodeProperties("/dev/video10");
+        Assert.Contains("factory.name=api.v4l2.source", props);
+        Assert.Contains("api.v4l2.path=\"/dev/video10\"", props);
+        Assert.Contains("node.name=\"slabcam-video10\"", props);
+        Assert.Contains("media.class=Video/Source", props);
+        Assert.Contains("object.linger=true", props);
+    }
+
+    [Fact]
+    public void PairingQrCodeIsInAndroidsWirelessDebuggingFormat()
+    {
+        AdbPairingCode code = AdbPairingCode.Create();
+
+        Assert.Matches(@"^WIFI:T:ADB;S:slabcam-[A-Za-z0-9]{8};P:[A-Za-z0-9]{12};;$", code.QrText);
+        Assert.NotEqual(code, AdbPairingCode.Create());
+    }
+
+    [Fact]
     public void LinuxV4l2FormatAbiMatchesKernelLayout()
     {
         Assert.Equal(208, Marshal.SizeOf<V4l2Abi.V4l2Format>());
@@ -306,7 +379,7 @@ public sealed class V4l2AndDiscoveryTests
             ResolutionPreset: "1920x1080",
             TargetFps: 240,
             BitrateBps: 8_000_000,
-            CaptureOrientation: 0,
+            CaptureOrientation: "",
             InitialZoom: 1.0,
             ZoomMin: 0.6,
             ZoomMax: 30.0,
@@ -341,7 +414,7 @@ public sealed class V4l2AndDiscoveryTests
             ResolutionPreset: "1920x1920",
             TargetFps: 30,
             BitrateBps: 16_000_000,
-            CaptureOrientation: 0,
+            CaptureOrientation: "",
             InitialZoom: 1.0,
             ZoomMin: 0.6,
             ZoomMax: 30.0,
@@ -380,6 +453,10 @@ public sealed class V4l2AndDiscoveryTests
         Assert.True(StreamSession.IsRecoverableCameraDisconnectError("CAMERA_IN_USE"));
         Assert.False(StreamSession.IsRecoverableCameraDisconnectError(string.Empty));
         Assert.False(StreamSession.IsRecoverableCameraDisconnectError("adb: device not found"));
+        // A camera service restart briefly hides every camera; the camera comes back.
+        Assert.True(
+            StreamSession.IsTransientCameraBusyError("[server] ERROR: Camera with id 1 not found")
+        );
         Assert.True(
             StreamSession.IsTransientCameraBusyError(
                 "connectHelper: Higher-priority client using camera, ID \"0\" currently unavailable"
@@ -394,5 +471,75 @@ public sealed class V4l2AndDiscoveryTests
             StreamSession.IsEncoderConfigurationError("[server] WARN: Camera disconnected")
         );
         Assert.False(StreamSession.IsEncoderConfigurationError(string.Empty));
+    }
+
+    [Theory]
+    [InlineData(false, "back", false, false, "")]
+    [InlineData(false, "back", false, true, "180")]
+    [InlineData(false, "back", true, false, "flip0")]
+    [InlineData(false, "back", true, true, "flip180")]
+    [InlineData(true, "back", false, false, "90")]
+    [InlineData(true, "back", false, true, "270")]
+    [InlineData(true, "back", true, false, "flip270")]
+    [InlineData(true, "back", true, true, "flip90")]
+    [InlineData(true, "front", false, false, "270")]
+    [InlineData(true, "front", false, true, "90")]
+    [InlineData(true, "front", true, false, "flip90")]
+    [InlineData(true, "front", true, true, "flip270")]
+    public void BuildCaptureOrientationComposesPortraitFlipAndMirror(
+        bool portrait,
+        string cameraFacing,
+        bool mirror,
+        bool flip180,
+        string expected
+    )
+    {
+        string orient = VideoPresets.BuildCaptureOrientation(
+            portrait,
+            cameraFacing,
+            mirror,
+            flip180
+        );
+        Assert.Equal(expected, orient);
+    }
+
+    [Fact]
+    public void BuildServerArgsFormatsCaptureOrientationAndOmitsDefault()
+    {
+        var baseConfig = new StreamConfig(
+            Serial: "68260DLKY001UE",
+            ScrcpyVersion: "5.0.1",
+            ServerJarPath: string.Empty,
+            VirtualDevice: "/dev/video10",
+            CameraId: "0",
+            CameraFacing: "back",
+            AspectRatio: "16:9",
+            ResolutionPreset: "1920x1080",
+            TargetFps: 30,
+            BitrateBps: 8_000_000,
+            CaptureOrientation: "",
+            InitialZoom: 1.0,
+            ZoomMin: 0.6,
+            ZoomMax: 30.0,
+            InitialTorch: false
+        );
+
+        Assert.DoesNotContain(StreamSession.BuildServerArgs(baseConfig, "12345678"), a =>
+            a.StartsWith("capture_orientation=", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(
+            StreamSession.BuildServerArgs(baseConfig with { CaptureOrientation = "0" }, "12345678"),
+            a => a.StartsWith("capture_orientation=", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            "capture_orientation=flip0",
+            StreamSession.BuildServerArgs(
+                baseConfig with
+                {
+                    CaptureOrientation = "flip0",
+                },
+                "12345678"
+            )
+        );
     }
 }

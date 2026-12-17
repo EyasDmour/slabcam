@@ -230,4 +230,102 @@ public sealed class FrameProcessorTests
         int sampleSy = (int)Math.Floor((0.25 + 0.5 * (0.5 / dims.Height)) * dims.Height);
         Assert.Equal(src[sampleSy * dims.Width + sampleSx], dst[0]);
     }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(18, 12)]
+    [InlineData(320, 180)]
+    [InlineData(386, 218)]
+    public void Nv12ToI420InPlaceMatchesReferenceAcrossSizes(int width, int height)
+    {
+        var dims = new FrameDimensions(width, height);
+        int yLen = dims.YPlaneLength;
+        int cLen = dims.ChromaPlaneLength;
+
+        byte[] frame = new byte[dims.Yuv420Length];
+        byte[] expectedY = new byte[yLen];
+        byte[] expectedU = new byte[cLen];
+        byte[] expectedV = new byte[cLen];
+
+        for (int i = 0; i < yLen; i++)
+        {
+            byte y = (byte)((i * 31 + 11) & 0xFF);
+            frame[i] = y;
+            expectedY[i] = y;
+        }
+        for (int i = 0; i < cLen; i++)
+        {
+            byte u = (byte)((i * 17 + 3) & 0xFF);
+            byte v = (byte)((i * 53 + 19) & 0xFF);
+            frame[yLen + i * 2] = u;
+            frame[yLen + i * 2 + 1] = v;
+            expectedU[i] = u;
+            expectedV[i] = v;
+        }
+
+        byte[] scratchV = [];
+        FrameProcessor.Nv12ToI420InPlace(frame, dims, ref scratchV);
+
+        Assert.Equal(expectedY, frame[..yLen]);
+        Assert.Equal(expectedU, frame[yLen..(yLen + cLen)]);
+        Assert.Equal(expectedV, frame[(yLen + cLen)..]);
+    }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(30, 8)]
+    [InlineData(32, 8)]
+    [InlineData(36, 8)]
+    [InlineData(326, 140)]
+    [InlineData(386, 140)]
+    public void CopyPlaneFlipXMatchesScalarAcrossWidths(int width, int height)
+    {
+        var dims = new FrameDimensions(width, height);
+        byte[] src = new byte[dims.Yuv420Length];
+        for (int i = 0; i < src.Length; i++)
+            src[i] = (byte)((i * 41 + 13) & 0xFF);
+
+        var processor = new FrameProcessor();
+        byte[] dst = new byte[dims.Yuv420Length];
+        byte[] expected = new byte[dims.Yuv420Length];
+
+        foreach (bool flip180 in new[] { false, true })
+        {
+            processor.TransformYuv420(
+                src,
+                dims,
+                dst,
+                dims,
+                new FrameTransform(CropRect.FullFrame, Mirror: !flip180, Flip180: flip180)
+            );
+
+            FillFlippedScalar(src, expected, dims.Width, dims.Height, flip180);
+            FillFlippedScalar(
+                src.AsSpan(dims.YPlaneLength, dims.ChromaPlaneLength),
+                expected.AsSpan(dims.YPlaneLength, dims.ChromaPlaneLength),
+                dims.ChromaWidth,
+                dims.ChromaHeight,
+                flip180
+            );
+            FillFlippedScalar(
+                src.AsSpan(dims.YPlaneLength + dims.ChromaPlaneLength, dims.ChromaPlaneLength),
+                expected.AsSpan(dims.YPlaneLength + dims.ChromaPlaneLength, dims.ChromaPlaneLength),
+                dims.ChromaWidth,
+                dims.ChromaHeight,
+                flip180
+            );
+
+            Assert.Equal(expected, dst);
+        }
+
+        static void FillFlippedScalar(ReadOnlySpan<byte> s, Span<byte> d, int w, int h, bool flipY)
+        {
+            for (int dy = 0; dy < h; dy++)
+            {
+                int sy = flipY ? h - 1 - dy : dy;
+                for (int dx = 0; dx < w; dx++)
+                    d[dy * w + dx] = s[sy * w + (w - 1 - dx)];
+            }
+        }
+    }
 }

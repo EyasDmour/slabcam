@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -39,13 +40,15 @@ public sealed partial class StreamSession : IAsyncDisposable
 
     private readonly EffectPipeline _pipeline;
     private readonly FrameProcessor _previewConverter = new();
+    private readonly FrameProcessor _previewOverlayScaler = new();
     private readonly IVideoSink _videoSink;
     private readonly object _transformLock = new();
-    private readonly object _previewLock = new();
+    private readonly Lock _lifecycleLock = new();
 
     private FrameTransform _transform = FrameTransform.Identity;
     private CancellationTokenSource? _cts;
     private Task? _runTask;
+    private Task? _stopTask;
     private Channel<ControlCommand>? _controlChannel;
 
     private string? _adbBin;
@@ -55,7 +58,8 @@ public sealed partial class StreamSession : IAsyncDisposable
     private FrameDimensions _openSinkDims;
     private string _openSinkDevice = string.Empty;
     private double _currentZoom = 1.0;
-    private bool _currentTorch;
+    private volatile bool _currentTorch;
+    private volatile bool _reapplyTorchAfterReset;
     private long _targetZoomStep;
     private int _pendingZoomEchoes;
     private bool _atZoomMin;
@@ -64,13 +68,8 @@ public sealed partial class StreamSession : IAsyncDisposable
     private double _zoomMax = 30.0;
 
     private byte[] _rawAccum = [];
-    private byte[] _previewWriteYuv = [];
-    private byte[] _previewMailboxYuv = [];
-    private byte[] _previewWorkerYuv = [];
-    private FrameDimensions _previewMailboxDims;
-    private bool _previewMailboxMirror;
-    private bool _previewMailboxFlip;
-    private bool _hasPreviewMailbox;
+    private byte[] _nv12ScratchV = [];
+    private byte[] _previewOverlayYuv = [];
     private byte[] _previewBgra = [];
 
     public StreamSession(EffectPipeline pipeline, IVideoSink? sink = null)
@@ -110,10 +109,35 @@ public sealed partial class StreamSession : IAsyncDisposable
     public event Action<string>? StreamError;
     public event Action<double>? LiveFpsChanged;
     public event Action<double>? LiveBandwidthMbpsChanged;
+
+    /// <summary>
+    /// Average time from a packet arriving from the phone to its frame reaching the virtual camera,
+    /// in milliseconds, once a second. The phone's own capture and encode time is not included.
+    /// </summary>
+    public event Action<double>? LiveLatencyMsChanged;
+
+    // Arrival times of packets sent to the decoder, matched to frames in decode order.
+    private readonly ConcurrentQueue<long> _packetArrivals = new();
     public event Action<double>? ZoomSynced;
     public event PreviewFrameHandler? PreviewFrameReady;
 
-    public bool IsRunning => _runTask is { IsCompleted: false };
+    private volatile bool _previewEnabled = true;
+
+    /// <summary>Off, no preview frames are copied or converted; the camera feed is unaffected.</summary>
+    public bool PreviewEnabled
+    {
+        get => _previewEnabled;
+        set => _previewEnabled = value;
+    }
+
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lifecycleLock)
+                return _runTask is { IsCompleted: false };
+        }
+    }
 
     public void UpdateLiveTransform(FrameTransform transform)
     {
@@ -125,60 +149,108 @@ public sealed partial class StreamSession : IAsyncDisposable
 
     public void Start(StreamConfig config)
     {
-        if (IsRunning)
-            throw new InvalidOperationException("StreamSession is already running.");
-
-        _cts = new CancellationTokenSource();
-        _controlChannel = Channel.CreateUnbounded<ControlCommand>(
+        var cts = new CancellationTokenSource();
+        var controlChannel = Channel.CreateUnbounded<ControlCommand>(
             new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }
         );
 
-        _zoomMin = Math.Max(0.1, config.ZoomMin);
-        _zoomMax = Math.Max(_zoomMin, config.ZoomMax);
-        double clamped = Math.Clamp(config.InitialZoom, _zoomMin, _zoomMax);
-        _currentZoom = clamped;
-        _currentTorch = config.InitialTorch;
-        _targetZoomStep = ZoomToStep(clamped);
-        Interlocked.Exchange(ref _pendingZoomEchoes, 0);
-        _atZoomMin = clamped <= _zoomMin + 0.005;
-        _atZoomMax = clamped >= _zoomMax - 0.005;
+        lock (_lifecycleLock)
+        {
+            if (_stopTask is not null || _runTask is { IsCompleted: false })
+            {
+                cts.Dispose();
+                throw new InvalidOperationException("StreamSession is already running.");
+            }
 
-        _runTask = Task.Run(() => RunAsync(config, _cts.Token));
+            _cts = cts;
+            _controlChannel = controlChannel;
+
+            _zoomMin = Math.Max(0.1, config.ZoomMin);
+            _zoomMax = Math.Max(_zoomMin, config.ZoomMax);
+            double clamped = Math.Clamp(config.InitialZoom, _zoomMin, _zoomMax);
+            _currentZoom = clamped;
+            _currentTorch = config.InitialTorch;
+            _targetZoomStep = ZoomToStep(clamped);
+            Interlocked.Exchange(ref _pendingZoomEchoes, 0);
+            _atZoomMin = clamped <= _zoomMin + 0.005;
+            _atZoomMax = clamped >= _zoomMax - 0.005;
+
+            _runTask = Task.Run(() => RunAsync(config, cts.Token));
+        }
     }
 
     /// <param name="keepOutputOpen">
     /// Keep the virtual camera open for an immediate restart, so apps reading it keep their feed.
     /// </param>
-    public async Task StopAsync(bool keepOutputOpen = false)
+    public Task StopAsync(bool keepOutputOpen = false)
     {
-        if (_cts is null)
-            return;
-
-        _keepOutputOpen = keepOutputOpen;
-        await _cts.CancelAsync().ConfigureAwait(false);
-        _controlChannel?.Writer.TryComplete();
-
-        if (_runTask is not null)
+        CancellationTokenSource? cts;
+        Task? runTask;
+        Channel<ControlCommand>? controlChannel;
+        lock (_lifecycleLock)
         {
-            try
+            if (_stopTask is not null)
             {
-                await _runTask.ConfigureAwait(false);
+                if (!keepOutputOpen)
+                    _keepOutputOpen = false;
+                return _stopTask;
             }
-            catch (OperationCanceledException)
+            if (_cts is null)
+                return Task.CompletedTask;
+
+            _keepOutputOpen = keepOutputOpen;
+            cts = _cts;
+            runTask = _runTask;
+            controlChannel = _controlChannel;
+            Task stopTask = StopCoreAsync(cts, runTask, controlChannel);
+            if (!stopTask.IsCompleted)
+                _stopTask = stopTask;
+            return stopTask;
+        }
+    }
+
+    private async Task StopCoreAsync(
+        CancellationTokenSource cts,
+        Task? runTask,
+        Channel<ControlCommand>? controlChannel
+    )
+    {
+        try
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+            controlChannel?.Writer.TryComplete();
+
+            if (runTask is not null)
             {
-                // Expected on clean shutdown.
-            }
-            catch
-            {
-                // RunAsync surfaces unexpected errors via StreamError.
+                try
+                {
+                    await runTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Expected on clean shutdown.
+                }
+                catch
+                {
+                    // RunAsync surfaces unexpected errors via StreamError.
+                }
             }
         }
-
-        _keepOutputOpen = false;
-        _cts.Dispose();
-        _cts = null;
-        _runTask = null;
-        _controlChannel = null;
+        finally
+        {
+            cts.Dispose();
+            lock (_lifecycleLock)
+            {
+                if (ReferenceEquals(_cts, cts))
+                    _cts = null;
+                if (ReferenceEquals(_runTask, runTask))
+                    _runTask = null;
+                if (ReferenceEquals(_controlChannel, controlChannel))
+                    _controlChannel = null;
+                _keepOutputOpen = false;
+                _stopTask = null;
+            }
+        }
     }
 
     public void SetTargetZoom(double targetZoom)
@@ -217,6 +289,8 @@ public sealed partial class StreamSession : IAsyncDisposable
     public void SetTorch(bool enabled)
     {
         _currentTorch = enabled;
+        if (!enabled)
+            _reapplyTorchAfterReset = false;
         if (_controlChannel is null || _cts is null || _cts.IsCancellationRequested)
             return;
 
@@ -339,8 +413,12 @@ public sealed partial class StreamSession : IAsyncDisposable
     }
 
     /// <summary>Asks scrcpy to restart its encoder, which starts with a fresh keyframe.</summary>
-    private void RequestKeyFrame() =>
+    private void RequestKeyFrame()
+    {
+        if (_currentTorch)
+            _reapplyTorchAfterReset = true;
         _controlChannel?.Writer.TryWrite(new ControlCommand([ScrcpyControl.ResetVideo]));
+    }
 
     private static async Task ObserveQuietlyAsync(Task? task)
     {
@@ -380,6 +458,7 @@ public sealed partial class StreamSession : IAsyncDisposable
         bool forwardActive = false;
         bool sessionOpened = false;
         long openedAtTick = 0;
+        _reapplyTorchAfterReset = false;
         using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         CancellationToken attemptCt = attemptCts.Token;
 
@@ -610,6 +689,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                             UpdateErrorTail,
                             attemptCt
                         );
+                        _packetArrivals.Clear();
                         decodeTask = Task.Run(
                             () => ReadDecodedFramesAsync(started, attemptCt),
                             attemptCt
@@ -685,6 +765,16 @@ public sealed partial class StreamSession : IAsyncDisposable
                 switch (verdict)
                 {
                     case PacketVerdict.Forward:
+                        if (_reapplyTorchAfterReset && header.IsKeyFrame)
+                        {
+                            _reapplyTorchAfterReset = false;
+                            if (_currentTorch)
+                                _controlChannel?.Writer.TryWrite(
+                                    new ControlCommand([ScrcpyControl.CameraSetTorch, 1])
+                                );
+                        }
+                        if (_packetArrivals.Count < 256)
+                            _packetArrivals.Enqueue(arrivalTick);
                         long writeStart = Stopwatch.GetTimestamp();
                         await decoder.SendPacketAsync(ct).ConfigureAwait(false);
                         TraceDecoderWrite(writeStart, Stopwatch.GetTimestamp());
@@ -778,24 +868,13 @@ public sealed partial class StreamSession : IAsyncDisposable
         if (_rawAccum.Length < frameBytes * 2)
             _rawAccum = new byte[frameBytes * 2];
 
-        lock (_previewLock)
-        {
-            _hasPreviewMailbox = false;
-            _previewMailboxDims = default;
-        }
-
-        using var previewSignal = new SemaphoreSlim(0, 1);
-        using var previewCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task previewTask = Task.Run(
-            () => RunPreviewWorkerAsync(previewSignal, previewCts.Token),
-            CancellationToken.None
-        );
-
         int buffered = 0;
         long sessionStartTick = Stopwatch.GetTimestamp();
         long fpsWindowStart = sessionStartTick;
         long previewLastTick = 0;
         int fpsFrames = 0;
+        double latencySumMs = 0;
+        int latencyFrames = 0;
         Stream stdout = decoder.Process.StandardOutput.BaseStream;
 
         try
@@ -831,6 +910,12 @@ public sealed partial class StreamSession : IAsyncDisposable
                 }
 
                 TimeSpan timestamp = Stopwatch.GetElapsedTime(sessionStartTick);
+                if (decoder.OutputsNv12)
+                    FrameProcessor.Nv12ToI420InPlace(
+                        _rawAccum.AsSpan(latestOffset, frameBytes),
+                        dims,
+                        ref _nv12ScratchV
+                    );
                 ReadOnlySpan<byte> rawFrame = _rawAccum.AsSpan(latestOffset, frameBytes);
                 ReadOnlySpan<byte> processed = _pipeline.ProcessFrame(
                     rawFrame,
@@ -850,6 +935,18 @@ public sealed partial class StreamSession : IAsyncDisposable
                     delivered
                 );
 
+                long arrival = 0;
+                for (int i = 0; i < numFrames; i++)
+                {
+                    if (_packetArrivals.TryDequeue(out long a))
+                        arrival = a;
+                }
+                if (arrival != 0)
+                {
+                    latencySumMs += Stopwatch.GetElapsedTime(arrival).TotalMilliseconds;
+                    latencyFrames++;
+                }
+
                 fpsFrames += numFrames;
                 double fpsElapsedSec = Stopwatch.GetElapsedTime(fpsWindowStart).TotalSeconds;
                 if (fpsElapsedSec >= 1.0)
@@ -859,11 +956,15 @@ public sealed partial class StreamSession : IAsyncDisposable
                     fpsFrames = 0;
                     fpsWindowStart = Stopwatch.GetTimestamp();
                     LiveFpsChanged?.Invoke(fps);
+                    if (latencyFrames > 0)
+                        LiveLatencyMsChanged?.Invoke(latencySumMs / latencyFrames);
+                    (latencySumMs, latencyFrames) = (0, 0);
                 }
 
                 long nowTick = Stopwatch.GetTimestamp();
                 if (
                     PreviewFrameReady is not null
+                    && _previewEnabled
                     && (
                         previewLastTick == 0
                         || Stopwatch.GetElapsedTime(previewLastTick, nowTick).TotalMilliseconds
@@ -872,32 +973,68 @@ public sealed partial class StreamSession : IAsyncDisposable
                 )
                 {
                     previewLastTick = nowTick;
-                    ReadOnlySpan<byte> previewSrc = anyEffectApplied ? processed : rawFrame;
-                    bool previewMirror = !anyEffectApplied && tf.Mirror;
-                    bool previewFlip = !anyEffectApplied && tf.Flip180;
+                    const int previewMaxBytes = 960 * 960 * 4;
+                    if (_previewBgra.Length < previewMaxBytes)
+                        _previewBgra = new byte[previewMaxBytes];
 
-                    if (_previewWriteYuv.Length < frameBytes)
-                        _previewWriteYuv = new byte[frameBytes];
-                    previewSrc[..frameBytes].CopyTo(_previewWriteYuv);
+                    // Overlays are drawn at preview resolution so 9 MB frames never get copied.
+                    bool overlay = _pipeline.HasPreviewOverlay;
+                    bool showProcessed = anyEffectApplied || overlay;
+                    ReadOnlySpan<byte> previewSrc = showProcessed ? processed : rawFrame;
+                    bool previewMirror = !showProcessed && tf.Mirror;
+                    bool previewFlip = !showProcessed && tf.Flip180;
 
-                    // Non-blocking triple-buffered mailbox: swaps write buffer with latest mailbox
-                    // without waiting for preview UI conversion to finish.
-                    bool shouldSignal;
-                    lock (_previewLock)
+                    FrameDimensions previewSize;
+                    if (overlay)
                     {
-                        (_previewWriteYuv, _previewMailboxYuv) = (
-                            _previewMailboxYuv,
-                            _previewWriteYuv
+                        FrameDimensions previewDims = FrameProcessor.ComputePreviewDimensions(
+                            dims,
+                            960
                         );
-                        _previewMailboxDims = dims;
-                        _previewMailboxMirror = previewMirror;
-                        _previewMailboxFlip = previewFlip;
-                        shouldSignal = !_hasPreviewMailbox;
-                        _hasPreviewMailbox = true;
+                        int previewLen = previewDims.Yuv420Length;
+                        if (_previewOverlayYuv.Length < previewLen)
+                            _previewOverlayYuv = new byte[previewLen];
+
+                        _previewOverlayScaler.TransformYuv420(
+                            previewSrc,
+                            dims,
+                            _previewOverlayYuv,
+                            previewDims,
+                            FrameTransform.Identity
+                        );
+                        _pipeline.DrawPreviewOverlays(
+                            _previewOverlayYuv.AsSpan(0, previewLen),
+                            previewDims,
+                            timestamp
+                        );
+                        previewSize = _previewConverter.Yuv420ToBgra32(
+                            _previewOverlayYuv.AsSpan(0, previewLen),
+                            previewDims,
+                            _previewBgra,
+                            mirror: false,
+                            flip180: false,
+                            960
+                        );
+                    }
+                    else
+                    {
+                        if (_previewOverlayYuv.Length > 0)
+                            _previewOverlayYuv = [];
+                        previewSize = _previewConverter.Yuv420ToBgra32(
+                            previewSrc,
+                            dims,
+                            _previewBgra,
+                            previewMirror,
+                            previewFlip,
+                            960
+                        );
                     }
 
-                    if (shouldSignal)
-                        previewSignal.Release();
+                    if (previewSize.IsValid)
+                    {
+                        int byteCount = previewSize.Width * previewSize.Height * 4;
+                        PreviewFrameReady?.Invoke(_previewBgra.AsSpan(0, byteCount), previewSize);
+                    }
                 }
 
                 if (remainder > 0)
@@ -907,71 +1044,10 @@ public sealed partial class StreamSession : IAsyncDisposable
         }
         finally
         {
-            previewCts.Cancel();
-            try
-            {
-                await previewTask.ConfigureAwait(false);
-            }
-            catch
-            {
-                // Ignore preview worker shutdown errors.
-            }
-        }
-    }
-
-    private async Task RunPreviewWorkerAsync(SemaphoreSlim signal, CancellationToken ct)
-    {
-        const int previewMaxBytes = 960 * 960 * 4;
-        if (_previewBgra.Length < previewMaxBytes)
-            _previewBgra = new byte[previewMaxBytes];
-
-        try
-        {
-            while (!ct.IsCancellationRequested)
-            {
-                await signal.WaitAsync(ct).ConfigureAwait(false);
-
-                FrameDimensions srcDims;
-                bool mirror;
-                bool flip;
-                lock (_previewLock)
-                {
-                    if (!_hasPreviewMailbox || !_previewMailboxDims.IsValid)
-                        continue;
-
-                    srcDims = _previewMailboxDims;
-                    mirror = _previewMailboxMirror;
-                    flip = _previewMailboxFlip;
-                    _hasPreviewMailbox = false;
-                    (_previewWorkerYuv, _previewMailboxYuv) = (
-                        _previewMailboxYuv,
-                        _previewWorkerYuv
-                    );
-                }
-
-                int srcLen = srcDims.Yuv420Length;
-                if (_previewWorkerYuv.Length < srcLen)
-                    continue;
-
-                FrameDimensions previewSize = _previewConverter.Yuv420ToBgra32(
-                    _previewWorkerYuv.AsSpan(0, srcLen),
-                    srcDims,
-                    _previewBgra,
-                    mirror,
-                    flip,
-                    960
-                );
-
-                if (previewSize.IsValid)
-                {
-                    int byteCount = previewSize.Width * previewSize.Height * 4;
-                    PreviewFrameReady?.Invoke(_previewBgra.AsSpan(0, byteCount), previewSize);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Clean shutdown.
+            _nv12ScratchV = [];
+            _previewOverlayYuv = [];
+            if (!_previewEnabled)
+                _previewBgra = [];
         }
     }
 
@@ -1057,7 +1133,7 @@ public sealed partial class StreamSession : IAsyncDisposable
                 serverArgs.Add("camera_high_speed=true");
         }
 
-        if (config.CaptureOrientation != 0)
+        if (!string.IsNullOrEmpty(config.CaptureOrientation) && config.CaptureOrientation != "0")
             serverArgs.Add($"capture_orientation={config.CaptureOrientation}");
 
         if (Math.Abs(config.InitialZoom - 1.0) > 0.005)
@@ -1329,7 +1405,12 @@ public sealed partial class StreamSession : IAsyncDisposable
             )
             || error.Contains("already in use", StringComparison.OrdinalIgnoreCase)
             || error.Contains("Higher-priority client", StringComparison.OrdinalIgnoreCase)
-            || error.Contains("currently unavailable", StringComparison.OrdinalIgnoreCase);
+            || error.Contains("currently unavailable", StringComparison.OrdinalIgnoreCase)
+            // While the phone's camera service restarts it lists no cameras for a second or two.
+            || (
+                error.Contains("Camera with id", StringComparison.OrdinalIgnoreCase)
+                && error.Contains("not found", StringComparison.OrdinalIgnoreCase)
+            );
     }
 
     // Only an encoder setup failure justifies retrying without codec options: dropping
