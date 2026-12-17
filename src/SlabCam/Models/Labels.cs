@@ -38,12 +38,38 @@ public sealed record Labels
     public string Uw { get; init; } = "UW";
     public string Tele { get; init; } = "Tele";
     public string Zoom { get; init; } = "Zoom";
-    public string LockCropRatio { get; init; } = "Lock crop ratio";
-    public string ResetCrop { get; init; } = "Reset Crop";
+    public string LockCropRatio { get; init; } = "Lock ratio";
+    public string LockCropRatioTooltip { get; init; } = "Keep the crop's shape while resizing it";
+    public string ResetCrop { get; init; } = "Reset";
+    public string ResetCropTooltip { get; init; } = "Reset the crop to the full frame";
 
     // Device and camera pickers.
     public string NoPhoneDetected { get; init; } = "No phone detected";
     public string Refresh { get; init; } = "Refresh";
+    public string PairPhone { get; init; } = "Pair a phone over Wi-Fi…";
+    public string PairPhoneTitle { get; init; } = "Pair a phone over Wi-Fi";
+    public string PairStepWirelessDebugging { get; init; } =
+        "1. On the phone, turn on Wireless debugging in Settings › Developer options. No Developer options? Tap Build number 7 times in Settings › About phone.";
+    public string PairStepSameNetwork { get; init; } =
+        "2. Keep the phone on the same Wi-Fi network as this PC.";
+    public string PairStepScan { get; init; } =
+        "3. Tap Wireless debugging › Pair device with QR code, and scan this code:";
+    public string PairWithCodeHint { get; init; } =
+        "Or tap Pair device with pairing code, and enter what the phone shows:";
+    public string PairingAddress { get; init; } = "IP address & port";
+    public string PairingCode { get; init; } = "Pairing code";
+    public string Pair { get; init; } = "Pair";
+    public string Close { get; init; } = "Close";
+    public string PairUsbHint { get; init; } =
+        "A USB cable works too: plug the phone in and allow USB debugging.";
+    public string PairingWaiting { get; init; } = "Waiting for the phone…";
+    public string PairingInProgress { get; init; } = "Pairing…";
+    public string PairingConnecting { get; init; } = "Paired. Connecting…";
+    public string PairingFailed { get; init; } =
+        "Couldn't pair: {0}. Try again; the QR code has been renewed.";
+    public string PairingNoAnswer { get; init; } = "the phone didn't answer";
+    public string PairingNotConnected { get; init; } =
+        "Paired, but the phone didn't connect. Check that Wireless debugging is still on, then press Refresh.";
     public string DefaultBack { get; init; } = "Default (Back)";
     public string Back { get; init; } = "Back";
     public string Front { get; init; } = "Front";
@@ -70,6 +96,53 @@ public sealed record Labels
     public string ObamaStrengthTooltip { get; init; } =
         "Lower keeps more of your original frame (applies on next Obamify)";
     public string ChooseTarget { get; init; } = "Choose…";
+    public string ComputerVision { get; init; } = "Computer Vision";
+    public string HidePreview { get; init; } = "Hide Preview (reduces CPU impact)";
+    public string ComputerVisionTooltip { get; init; } =
+        "Face and hand tracking effects. Uses extra CPU while one of them is on.";
+    public string VisionFailed { get; init; } = "Computer vision couldn't start: {0}";
+    public string VisionNeedsVcRuntime { get; init; } =
+        "Computer vision needs the Microsoft Visual C++ Redistributable (x64). Install it from aka.ms/vc14/vc_redist.x64.exe, then restart SlabCam.";
+    public string DealWithIt { get; init; } = "Deal With It";
+    public string DealWithItTooltip { get; init; } = "Drops pixel sunglasses onto your face";
+    public string FaceFollow { get; init; } = "Face Follow";
+    public string BigHead { get; init; } = "Big Head";
+    public string SlapToSpin { get; init; } = "Slap to Spin";
+    public string SlapToSpinTooltip { get; init; } =
+        "Show a hand, then swipe it fast across the frame to spin";
+    public string ShowTracking { get; init; } = "Show Tracking (preview only)";
+    public string TakeGlassesOff { get; init; } = "Take Glasses Off";
+
+    // Effect tuning sliders.
+    public string ShowTuning { get; init; } = "Tune Effects";
+    public string ResetTuning { get; init; } = "Reset";
+    public string TuneTracking { get; init; } = "Tracking";
+    public string TuneZoom { get; init; } = "Zoom";
+    public string TuneHeadroom { get; init; } = "Face height in crop";
+    public string TuneGlideTime { get; init; } = "Glide time (s)";
+    public string TuneDeadZone { get; init; } = "Dead zone";
+    public string TuneZoomOutAfter { get; init; } = "Zoom out after losing face (s)";
+    public string TuneStrength { get; init; } = "Head size";
+    public string TuneBulgeSize { get; init; } = "Area";
+    public string TuneCentreLift { get; init; } = "Centre lift";
+    public string TuneSmoothing { get; init; } = "Smoothing (s)";
+    public string TuneDropTime { get; init; } = "Drop time (s)";
+    public string TuneLiftTime { get; init; } = "Lift time (s)";
+    public string TuneGlassesSize { get; init; } = "Glasses size";
+    public string TuneGlassesHeight { get; init; } = "Glasses height";
+    public string TuneMinTravel { get; init; } = "Swipe distance";
+    public string TuneMaxDuration { get; init; } = "Max swipe time";
+    public string TuneHorizontalRatio { get; init; } = "Horizontal vs vertical ratio";
+    public string TuneMinMotion { get; init; } = "Min moving area";
+    public string TuneMaxMotion { get; init; } = "Max moving area";
+    public string TunePixelThreshold { get; init; } = "Pixel change threshold";
+    public string TuneHandMemory { get; init; } = "Hand memory (s, 0 = no hand needed)";
+    public string TuneHeadExclusion { get; init; } = "Ignore motion around head (face sizes)";
+    public string TuneCooldown { get; init; } = "Cooldown (s)";
+    public string TuneDetectionRate { get; init; } = "Detections / s";
+    public string TuneDetectionResolution { get; init; } = "Resolution";
+    public string TuneFaceConfidence { get; init; } = "Face confidence";
+    public string TuneHandConfidence { get; init; } = "Hand confidence";
     public string ResetTargetTooltip { get; init; } = "Reset target back to Obama";
 
     // Target crop dialog and file picker.

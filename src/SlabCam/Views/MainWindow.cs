@@ -10,9 +10,11 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using SlabCam.Controls;
 using SlabCam.Effects;
 using SlabCam.Models;
+using SlabCam.Platform;
 using SlabCam.ViewModels;
 
 namespace SlabCam.Views;
@@ -36,7 +38,7 @@ public sealed class MainWindow : Window
         Icon = AppIcon.Load();
         Width = 1180;
         Height = 760;
-        MinWidth = 880;
+        MinWidth = SidebarOnlyWidth;
         MinHeight = 580;
         this.Bind(BackgroundProperty, this.GetResourceObservable("ThemeBackgroundBrush"));
         this.Bind(ForegroundProperty, this.GetResourceObservable("ThemeForegroundBrush"));
@@ -65,37 +67,182 @@ public sealed class MainWindow : Window
         return root;
     }
 
+    private const double LayoutMargin = 16;
+    private const double SidebarWidth = 348;
+    private const double SidebarOnlyWidth = SidebarWidth + 2 * LayoutMargin;
+    private const double StackMaxWidth = 800;
+    private const double StackedPreviewMinHeight = 200;
+    private const double StackedSidebarMinHeight = 280;
+
+    // Alone, the sidebar stays readable on a wide window instead of stretching edge to edge.
+    private const double WideSidebarMaxWidth = 760;
+
+    private readonly Grid _workspace = new()
+    {
+        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+        RowDefinitions = new RowDefinitions("*,0,0"),
+    };
+    private Border? _viewfinderFrame;
+    private (bool Hidden, bool Stacked)? _workspaceState;
+    private double _widthWithPreview = 1180;
+    private Action? _releaseResize;
+
     private Grid BuildMainLayout()
     {
-        var columns = new Grid
+        var layout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,16,348"),
-            Margin = new Thickness(16),
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            Margin = new Thickness(LayoutMargin),
         };
 
-        // Left pane: error banner + live viewfinder + bottom controls.
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-
         Border banner = BuildErrorBanner();
-        Grid.SetRow(banner, 0);
-        left.Children.Add(banner);
+        layout.Children.Add(banner);
 
-        Border viewfinder = BuildViewfinderArea();
-        Grid.SetRow(viewfinder, 1);
-        left.Children.Add(viewfinder);
-
-        Grid lensBar = BuildLensBar();
-        Grid.SetRow(lensBar, 2);
-        left.Children.Add(lensBar);
-
-        Grid.SetColumn(left, 0);
-        columns.Children.Add(left);
+        _viewfinderFrame = BuildViewfinderArea();
+        _viewfinderFrame.Bind(
+            IsVisibleProperty,
+            new Binding("!" + nameof(MainWindowViewModel.HidePreview))
+        );
+        _workspace.Children.Add(_viewfinderFrame);
 
         Border sidebar = BuildSidebar();
-        Grid.SetColumn(sidebar, 2);
-        columns.Children.Add(sidebar);
+        _workspace.Children.Add(sidebar);
 
-        return columns;
+        _workspace.SizeChanged += (_, e) => UpdateWorkspaceLayout(e.NewSize);
+        ArrangeWorkspace(previewHidden: false, stacked: false);
+        Grid.SetRow(_workspace, 1);
+        layout.Children.Add(_workspace);
+        return layout;
+    }
+
+    // Stack preview above controls when the workspace is portrait or too narrow for a sidebar beside it.
+    internal static bool ShouldStackLayout(double width, double height) =>
+        width > 0 && height > 0 && (width < StackMaxWidth || width < height);
+
+    private void UpdateWorkspaceLayout(Size size)
+    {
+        bool hidden = ViewModel?.HidePreview ?? false;
+        ArrangeWorkspace(hidden, !hidden && ShouldStackLayout(size.Width, size.Height));
+    }
+
+    // Side-by-side when wide, preview over controls when portrait/narrow, controls alone when hidden.
+    private void ArrangeWorkspace(bool previewHidden, bool stacked)
+    {
+        if (_workspaceState == (previewHidden, stacked))
+            return;
+        _workspaceState = (previewHidden, stacked);
+
+        ColumnDefinitions columns = _workspace.ColumnDefinitions;
+        RowDefinitions rows = _workspace.RowDefinitions;
+
+        if (previewHidden)
+        {
+            columns[0].Width = GridLength.Star;
+            columns[1].Width = new GridLength(0);
+            columns[2].Width = new GridLength(0);
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = 0;
+            rows[1].Height = new GridLength(0);
+            rows[2].Height = new GridLength(0);
+            rows[2].MinHeight = 0;
+            Grid.SetColumn(_sidebar, 0);
+            Grid.SetRow(_sidebar, 0);
+            _sidebar.MaxWidth = WideSidebarMaxWidth;
+        }
+        else if (stacked)
+        {
+            columns[0].Width = GridLength.Star;
+            columns[1].Width = new GridLength(0);
+            columns[2].Width = new GridLength(0);
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = StackedPreviewMinHeight;
+            rows[1].Height = new GridLength(LayoutMargin);
+            rows[2].Height = GridLength.Star;
+            rows[2].MinHeight = StackedSidebarMinHeight;
+            Grid.SetColumn(_sidebar, 0);
+            Grid.SetRow(_sidebar, 2);
+            _sidebar.MaxWidth = double.PositiveInfinity;
+        }
+        else
+        {
+            columns[0].Width = GridLength.Star;
+            columns[1].Width = new GridLength(LayoutMargin);
+            columns[2].Width = new GridLength(SidebarWidth);
+            rows[0].Height = GridLength.Star;
+            rows[0].MinHeight = 0;
+            rows[1].Height = new GridLength(0);
+            rows[2].Height = new GridLength(0);
+            rows[2].MinHeight = 0;
+            Grid.SetColumn(_sidebar, 2);
+            Grid.SetRow(_sidebar, 0);
+            _sidebar.MaxWidth = double.PositiveInfinity;
+        }
+
+        if (_viewfinderFrame is not null)
+        {
+            Grid.SetColumn(_viewfinderFrame, 0);
+            Grid.SetRow(_viewfinderFrame, 0);
+        }
+    }
+
+    // Shrinks the window to the sidebar when the preview is hidden, and grows it back after.
+    private async void ApplyPreviewHidden(bool hidden)
+    {
+        // Put back the real size limits before changing them, so min never passes max.
+        _releaseResize?.Invoke();
+        Size size = _workspace.Bounds.Size;
+        ArrangeWorkspace(hidden, !hidden && ShouldStackLayout(size.Width, size.Height));
+
+        double width;
+        if (hidden)
+        {
+            if (ClientSize.Width > SidebarOnlyWidth)
+                _widthWithPreview = ClientSize.Width;
+            width = SidebarOnlyWidth;
+        }
+        else
+        {
+            width = Math.Max(ClientSize.Width, _widthWithPreview);
+        }
+        if (Math.Abs(ClientSize.Width - width) < 1)
+            return;
+
+        // Hyprland sizes its windows itself: a tiled one keeps its tile, and a floating one
+        // ignores the app's own resize but honours its size limits.
+        bool? floating = await Hyprland.IsWindowFloatingAsync();
+        if (ViewModel?.HidePreview != hidden)
+            return; // switched back while asking
+        if (floating is true)
+            ResizeByLimits(width);
+        else if (floating is null && WindowState == WindowState.Normal)
+            Width = width;
+    }
+
+    // Pins the size limits to the new width until Hyprland has applied them, then puts them back.
+    // Hyprland ignores limits that leave a side unbounded, so the height is pinned as it is.
+    // Min is pinned before max and max restored before min, so min never passes max.
+    private void ResizeByLimits(double width)
+    {
+        (double minW, double minH, double maxW, double maxH) = (
+            MinWidth,
+            MinHeight,
+            MaxWidth,
+            MaxHeight
+        );
+        double height = ClientSize.Height;
+        (MinWidth, MinHeight) = (width, height);
+        (MaxWidth, MaxHeight) = (width, height);
+
+        IDisposable? timeout = null;
+        void Release()
+        {
+            timeout?.Dispose();
+            _releaseResize = null;
+            (MaxWidth, MaxHeight) = (maxW, maxH);
+            (MinWidth, MinHeight) = (minW, minH);
+        }
+        _releaseResize = Release;
+        timeout = DispatcherTimer.RunOnce(Release, TimeSpan.FromSeconds(0.5));
     }
 
     private Border BuildErrorBanner()
@@ -133,7 +280,7 @@ public sealed class MainWindow : Window
 
         var banner = new Border
         {
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, LayoutMargin),
             Padding = new Thickness(10, 8),
             Child = row,
         };
@@ -323,25 +470,9 @@ public sealed class MainWindow : Window
         return badge;
     }
 
-    private Grid BuildLensBar()
+    private StackPanel BuildZoomPresets()
     {
-        var bar = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            Margin = new Thickness(0, 12, 0, 0),
-        };
-
-        var leftControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-
-        var stream = SlabButton(
-            new Binding(nameof(MainWindowViewModel.StreamButtonText)),
-            primary: true
-        );
-        stream.Bind(
-            Button.CommandProperty,
-            new Binding(nameof(MainWindowViewModel.ToggleStreamCommand))
-        );
-        leftControls.Children.Add(stream);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
 
         var uw = SlabButton(LabelBinding(nameof(Labels.Uw)));
         uw.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasUltrawide)));
@@ -351,7 +482,7 @@ public sealed class MainWindow : Window
         );
         uw.Bind(Button.CommandParameterProperty, new Binding(nameof(MainWindowViewModel.ZoomMin)));
         RegisterActive(nameof(MainWindowViewModel.IsUwHighlighted), vm => vm.IsUwHighlighted, uw);
-        leftControls.Children.Add(uw);
+        row.Children.Add(uw);
 
         var oneX = SlabButton("1x");
         oneX.Click += (_, _) => ViewModel?.SetZoom(1.0);
@@ -360,7 +491,7 @@ public sealed class MainWindow : Window
             vm => vm.IsOneXHighlighted,
             oneX
         );
-        leftControls.Children.Add(oneX);
+        row.Children.Add(oneX);
 
         var tele = SlabButton(LabelBinding(nameof(Labels.Tele)));
         tele.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.HasTelephoto)));
@@ -370,23 +501,20 @@ public sealed class MainWindow : Window
             vm => vm.IsTeleHighlighted,
             tele
         );
-        leftControls.Children.Add(tele);
+        row.Children.Add(tele);
 
-        Grid.SetColumn(leftControls, 0);
-        bar.Children.Add(leftControls);
+        // Slimmer than other buttons, so all three fit beside the crop controls with room between.
+        foreach (Control preset in row.Children)
+            ((Button)preset).Padding = new Thickness(10, 7);
+        return row;
+    }
 
-        var version = new TextBlock
-        {
-            FontSize = 10,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        version.Bind(TextBlock.TextProperty, new Binding(nameof(MainWindowViewModel.AppVersion)));
-        version.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
-        Grid.SetColumn(version, 1);
-        bar.Children.Add(version);
-
-        var rightControls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+    // Lens presets on the left, crop controls on the right.
+    private Grid BuildZoomAndCropRow()
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto") };
+        row.ColumnDefinitions[1].MinWidth = 10;
+        row.Children.Add(BuildZoomPresets());
 
         var lockRatio = new CheckBox
         {
@@ -398,7 +526,9 @@ public sealed class MainWindow : Window
             ToggleButton.IsCheckedProperty,
             new Binding(nameof(MainWindowViewModel.CropLockAspect)) { Mode = BindingMode.TwoWay }
         );
-        rightControls.Children.Add(lockRatio);
+        lockRatio.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.LockCropRatioTooltip)));
+        Grid.SetColumn(lockRatio, 2);
+        row.Children.Add(lockRatio);
 
         var resetCrop = SlabButton(LabelBinding(nameof(Labels.ResetCrop)));
         resetCrop.Bind(IsEnabledProperty, new Binding(nameof(MainWindowViewModel.CropActive)));
@@ -406,60 +536,168 @@ public sealed class MainWindow : Window
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.ResetCropCommand))
         );
-        rightControls.Children.Add(resetCrop);
-
-        Grid.SetColumn(rightControls, 2);
-        bar.Children.Add(rightControls);
-
-        return bar;
+        resetCrop.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.ResetCropTooltip)));
+        Grid.SetColumn(resetCrop, 4);
+        row.Children.Add(resetCrop);
+        return row;
     }
+
+    // Pinned under the scrolling settings, so Start/Stop is always in reach.
+    private StackPanel BuildSidebarFooter()
+    {
+        var footer = new StackPanel { Margin = new Thickness(12, 0, 12, 10), Spacing = 6 };
+        footer.Children.Add(Divider(new Thickness(0, 0, 0, 2)));
+        footer.Children.Add(
+            BuildToggleRow(nameof(Labels.HidePreview), nameof(MainWindowViewModel.HidePreview))
+        );
+
+        var status = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap };
+        status.Bind(
+            TextBlock.TextProperty,
+            new Binding(nameof(MainWindowViewModel.StatusPillText))
+        );
+        status.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ShowSidebarStatus)));
+        status.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
+        footer.Children.Add(status);
+
+        var stream = SlabButton(
+            new Binding(nameof(MainWindowViewModel.StreamButtonText)),
+            primary: true
+        );
+        stream.HorizontalAlignment = HorizontalAlignment.Stretch;
+        stream.HorizontalContentAlignment = HorizontalAlignment.Center;
+        stream.Bind(
+            Button.CommandProperty,
+            new Binding(nameof(MainWindowViewModel.ToggleStreamCommand))
+        );
+        footer.Children.Add(stream);
+
+        var version = new TextBlock
+        {
+            FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        version.Bind(TextBlock.TextProperty, new Binding(nameof(MainWindowViewModel.AppVersion)));
+        version.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeMutedBrush"));
+        footer.Children.Add(version);
+        return footer;
+    }
+
+    private readonly Border _sidebar = new() { BorderThickness = new Thickness(1) };
+
+    // Device, live and output sections; side by side once the sidebar is wide enough for two.
+    private readonly Grid _sections = new()
+    {
+        Margin = new Thickness(12, 4, 12, 10),
+        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
+        RowDefinitions = new RowDefinitions("Auto,Auto,*"),
+    };
+    private const double TwoColumnWidth = 640;
 
     private Border BuildSidebar()
     {
-        var panel = new StackPanel { Margin = new Thickness(12, 10), Spacing = 5 };
+        // Zoom and crop stay in reach while the rest scrolls.
+        var top = new StackPanel { Margin = new Thickness(12, 10, 12, 6), Spacing = 5 };
+        top.Children.Add(BuildZoomHeader());
+        top.Children.Add(BuildZoomSlider());
+        top.Children.Add(BuildZoomAndCropRow());
+        top.Children.Add(Divider(new Thickness(0, 4, 0, 0)));
 
-        panel.Children.Add(SectionHeader(nameof(Labels.DeviceAndCamera)));
-        panel.Children.Add(BuildDevicePicker());
-        panel.Children.Add(BuildCameraPicker());
-        panel.Children.Add(Divider());
+        var device = new StackPanel { Spacing = 5 };
+        device.Children.Add(SectionHeader(nameof(Labels.DeviceAndCamera)));
+        device.Children.Add(BuildDevicePicker());
+        device.Children.Add(BuildPairButton());
+        device.Children.Add(BuildCameraPicker());
 
-        panel.Children.Add(BuildLiveControlsHeader());
-        panel.Children.Add(
-            BuildLabeledValue(nameof(Labels.Zoom), nameof(MainWindowViewModel.ZoomLabelText))
-        );
-        panel.Children.Add(BuildZoomSlider());
-        panel.Children.Add(BuildToggleRow(nameof(Labels.Torch), nameof(MainWindowViewModel.Torch)));
-        panel.Children.Add(
+        var live = new StackPanel { Spacing = 5 };
+        live.Children.Add(BuildToggleRow(nameof(Labels.Torch), nameof(MainWindowViewModel.Torch)));
+        live.Children.Add(
             BuildToggleRow(nameof(Labels.Mirror), nameof(MainWindowViewModel.Mirror))
         );
-        panel.Children.Add(
+        live.Children.Add(
             BuildToggleRow(nameof(Labels.Flip180), nameof(MainWindowViewModel.Flip180))
         );
-        panel.Children.Add(
+        live.Children.Add(
             BuildToggleRow(nameof(Labels.FunEffects), nameof(MainWindowViewModel.ShowFunEffects))
         );
-        panel.Children.Add(BuildFunEffectsPanel());
-        panel.Children.Add(Divider());
+        live.Children.Add(BuildFunEffectsPanel());
 
-        panel.Children.Add(SectionHeader(nameof(Labels.VideoOutput)));
-        panel.Children.Add(InlineLabel(nameof(Labels.Orientation)));
-        panel.Children.Add(BuildOrientationToggle());
-        panel.Children.Add(InlineLabel(nameof(Labels.AspectRatio)));
-        panel.Children.Add(BuildAspectToggle());
-        panel.Children.Add(BuildVideoOptions());
+        var output = new StackPanel { Spacing = 5 };
+        output.Children.Add(SectionHeader(nameof(Labels.VideoOutput)));
+        output.Children.Add(InlineLabel(nameof(Labels.Orientation)));
+        output.Children.Add(BuildOrientationToggle());
+        output.Children.Add(InlineLabel(nameof(Labels.AspectRatio)));
+        output.Children.Add(BuildAspectToggle());
+        output.Children.Add(BuildVideoOptions());
+
+        _sections.Children.Add(device);
+        _sections.Children.Add(live);
+        _sections.Children.Add(output);
+        ArrangeSections(twoColumns: false);
 
         var scroll = new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Content = panel,
+            BringIntoViewOnFocusChange = false,
+            Content = _sections,
         };
+        scroll.AddHandler(Control.RequestBringIntoViewEvent, (_, e) => e.Handled = true);
+        scroll.SizeChanged += (_, e) => ArrangeSections(e.NewSize.Width >= TwoColumnWidth);
 
-        var sidebar = new Border { BorderThickness = new Thickness(1), Child = scroll };
-        sidebar.Bind(BackgroundProperty, this.GetResourceObservable("ThemeSurfaceBrush"));
-        sidebar.Bind(BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
-        sidebar.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
-        return sidebar;
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        body.Children.Add(top);
+        Grid.SetRow(scroll, 1);
+        body.Children.Add(scroll);
+        StackPanel footer = BuildSidebarFooter();
+        Grid.SetRow(footer, 2);
+        body.Children.Add(footer);
+
+        _sidebar.Child = body;
+        _sidebar.Bind(BackgroundProperty, this.GetResourceObservable("ThemeSurfaceBrush"));
+        _sidebar.Bind(BorderBrushProperty, this.GetResourceObservable("ThemeSelectionBrush"));
+        _sidebar.Bind(CornerRadiusProperty, this.GetResourceObservable("ThemeCornerRadius"));
+        return _sidebar;
+    }
+
+    // The zoom readout shares the header line, so the pinned part stays short.
+    private Grid BuildZoomHeader()
+    {
+        var label = InlineLabel(nameof(Labels.Zoom));
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var value = new TextBlock
+        {
+            FontWeight = FontWeight.Bold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        value.Bind(TextBlock.TextProperty, new Binding(nameof(MainWindowViewModel.ZoomLabelText)));
+        value.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeAccentBrush"));
+
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,6,Auto") };
+        header.Children.Add(BuildLiveControlsHeader());
+        Grid.SetColumn(label, 1);
+        header.Children.Add(label);
+        Grid.SetColumn(value, 3);
+        header.Children.Add(value);
+        return header;
+    }
+
+    // Device over output, then live: below them in one column, beside them in two.
+    private void ArrangeSections(bool twoColumns)
+    {
+        Control device = _sections.Children[0];
+        Control live = _sections.Children[1];
+        Control output = _sections.Children[2];
+        ColumnDefinitions columns = _sections.ColumnDefinitions;
+        columns[1].Width = new GridLength(twoColumns ? 20 : 0);
+        columns[2].Width = twoColumns ? GridLength.Star : new GridLength(0);
+
+        Grid.SetRow(output, 1);
+        Grid.SetColumn(live, twoColumns ? 2 : 0);
+        Grid.SetRow(live, twoColumns ? 0 : 2);
+        Grid.SetRowSpan(live, twoColumns ? 3 : 1);
+        device.Margin = new Thickness(0, 0, 0, 12);
+        output.Margin = new Thickness(0, 0, 0, twoColumns ? 0 : 12);
     }
 
     private static Grid BuildDevicePicker()
@@ -717,21 +955,43 @@ public sealed class MainWindow : Window
 
     private StackPanel BuildFunEffectsPanel()
     {
-        var stack = new StackPanel { Spacing = 5 };
+        var stack = new StackPanel { Spacing = 6 };
 
-        var spin = SlabButton(LabelBinding(nameof(Labels.SpinThatShit)));
-        spin.HorizontalAlignment = HorizontalAlignment.Stretch;
-        spin.Padding = new Thickness(12, 5);
+        var spin = EffectButton(LabelBinding(nameof(Labels.SpinThatShit)));
         spin.Bind(
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.SpinThatShitCommand))
         );
         RegisterActive(nameof(MainWindowViewModel.IsSpinning), vm => vm.IsSpinning, spin);
-        stack.Children.Add(spin);
 
-        var obamify = SlabButton(new Binding(nameof(MainWindowViewModel.ObamifyButtonText)));
-        obamify.HorizontalAlignment = HorizontalAlignment.Stretch;
-        obamify.Padding = new Thickness(12, 5);
+        // Deal With It needs a face, so it only shows with computer vision on.
+        var dealWithIt = EffectButton(
+            new Binding(nameof(MainWindowViewModel.DealWithItButtonText))
+        );
+        dealWithIt.Bind(
+            Button.CommandProperty,
+            new Binding(nameof(MainWindowViewModel.DealWithItCommand))
+        );
+        dealWithIt.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.DealWithItTooltip)));
+        dealWithIt.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ComputerVision)));
+        RegisterActive(
+            nameof(MainWindowViewModel.IsDealingWithIt),
+            vm => vm.IsDealingWithIt,
+            dealWithIt
+        );
+        stack.Children.Add(
+            new UniformGrid
+            {
+                Rows = 1,
+                ColumnSpacing = 6,
+                Children = { spin, dealWithIt },
+            }
+        );
+        stack.Children.Add(
+            CommonSliders(nameof(Labels.DealWithIt), nameof(MainWindowViewModel.ComputerVision))
+        );
+
+        var obamify = EffectButton(new Binding(nameof(MainWindowViewModel.ObamifyButtonText)));
         obamify.Bind(
             Button.CommandProperty,
             new Binding(nameof(MainWindowViewModel.ToggleObamifyCommand))
@@ -739,11 +999,177 @@ public sealed class MainWindow : Window
         obamify.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.ObamifyTooltip)));
         RegisterActive(nameof(MainWindowViewModel.IsObamified), vm => vm.IsObamified, obamify);
         stack.Children.Add(obamify);
+        var obamifyTweaks = new StackPanel { Spacing = 5, Margin = new Thickness(12, 0, 0, 4) };
+        obamifyTweaks.Children.Add(BuildObamaStrength());
+        obamifyTweaks.Children.Add(BuildTargetPicker());
+        stack.Children.Add(obamifyTweaks);
 
-        stack.Children.Add(BuildObamaStrength());
-        stack.Children.Add(BuildTargetPicker());
+        var computerVision = BuildToggleRow(
+            nameof(Labels.ComputerVision),
+            nameof(MainWindowViewModel.ComputerVision)
+        );
+        computerVision.Bind(
+            ToolTip.TipProperty,
+            LabelBinding(nameof(Labels.ComputerVisionTooltip))
+        );
+        stack.Children.Add(computerVision);
+
+        var vision = new StackPanel { Spacing = 5 };
+        vision.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ComputerVision)));
+        vision.Children.Add(CommonSliders(nameof(Labels.TuneTracking), visibleWhen: null));
+        AddVisionToggle(vision, nameof(Labels.FaceFollow), nameof(MainWindowViewModel.FaceFollow));
+        AddVisionToggle(vision, nameof(Labels.BigHead), nameof(MainWindowViewModel.BigHead));
+        Grid slap = AddVisionToggle(
+            vision,
+            nameof(Labels.SlapToSpin),
+            nameof(MainWindowViewModel.SlapToSpin)
+        );
+        slap.Bind(ToolTip.TipProperty, LabelBinding(nameof(Labels.SlapToSpinTooltip)));
+        vision.Children.Add(
+            BuildToggleRow(nameof(Labels.ShowTracking), nameof(MainWindowViewModel.ShowTracking))
+        );
+        vision.Children.Add(
+            BuildToggleRow(nameof(Labels.ShowTuning), nameof(MainWindowViewModel.ShowTuning))
+        );
+        _tuningPanel.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ShowTuning)));
+        vision.Children.Add(_tuningPanel);
+        stack.Children.Add(vision);
         stack.Bind(IsVisibleProperty, new Binding(nameof(MainWindowViewModel.ShowFunEffects)));
         return stack;
+    }
+
+    private static Button EffectButton(object content)
+    {
+        var button = SlabButton(content);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Padding = new Thickness(12, 5);
+        return button;
+    }
+
+    // A vision effect's switch, with its common sliders right under it while it is on.
+    private Grid AddVisionToggle(Panel panel, string labelKey, string path)
+    {
+        Grid toggle = BuildToggleRow(labelKey, path);
+        panel.Children.Add(toggle);
+        panel.Children.Add(CommonSliders(labelKey, path));
+        return toggle;
+    }
+
+    private readonly StackPanel _tuningPanel = new()
+    {
+        Spacing = 2,
+        Margin = new Thickness(0, 4, 0, 0),
+    };
+
+    // Sliders for an effect's common parameters, right under it; filled once the view model is set.
+    private readonly Dictionary<string, StackPanel> _commonSliders = [];
+
+    private StackPanel CommonSliders(string groupKey, string? visibleWhen)
+    {
+        var panel = new StackPanel { Spacing = 2, Margin = new Thickness(12, 0, 0, 4) };
+        if (visibleWhen is not null)
+            panel.Bind(IsVisibleProperty, new Binding(visibleWhen));
+        _commonSliders[groupKey] = panel;
+        return panel;
+    }
+
+    // One slider per effect parameter, binding straight to it so changes apply live. Common ones
+    // sit under their effect; the Tune Effects panel holds the rest.
+    private void BuildTuningSliders(IReadOnlyList<TuningGroup> groups)
+    {
+        _tuningPanel.Children.Clear();
+        foreach (StackPanel panel in _commonSliders.Values)
+            panel.Children.Clear();
+
+        foreach (TuningGroup group in groups)
+        {
+            // A group with no place under an effect keeps all its sliders in the panel.
+            IEnumerable<TuningParameter> rest = group.Parameters;
+            if (_commonSliders.TryGetValue(group.LabelKey, out StackPanel? common))
+            {
+                common.Children.Add(SliderPairs(group.Parameters.Where(p => p.IsCommon)));
+                rest = group.Parameters.Where(p => !p.IsCommon);
+            }
+            if (!rest.Any())
+                continue;
+
+            var title = new TextBlock
+            {
+                FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            title.Bind(TextBlock.TextProperty, LabelBinding(group.LabelKey));
+            var reset = SlabButton(LabelBinding(nameof(Labels.ResetTuning)));
+            reset.Padding = new Thickness(8, 1);
+            reset.Click += (_, _) => group.ResetToDefaults();
+            var header = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            header.Children.Add(title);
+            Grid.SetColumn(reset, 1);
+            header.Children.Add(reset);
+            _tuningPanel.Children.Add(header);
+
+            foreach (TuningParameter p in rest)
+                _tuningPanel.Children.Add(BuildSlider(p));
+        }
+    }
+
+    // An effect's few sliders, two to a row so they don't crowd out the switches between them.
+    private static Grid SliderPairs(IEnumerable<TuningParameter> parameters)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,14,*") };
+        int i = 0;
+        foreach (TuningParameter p in parameters)
+        {
+            if (i % 2 == 0)
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            StackPanel slider = BuildSlider(p);
+            Grid.SetRow(slider, i / 2);
+            Grid.SetColumn(slider, i % 2 * 2);
+            grid.Children.Add(slider);
+            i++;
+        }
+        // An odd one out takes the whole last row.
+        if (i % 2 == 1)
+            Grid.SetColumnSpan(grid.Children[^1], 3);
+        return grid;
+    }
+
+    private static StackPanel BuildSlider(TuningParameter p)
+    {
+        var label = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+        label.Bind(TextBlock.TextProperty, LabelBinding(p.LabelKey));
+        var value = new TextBlock
+        {
+            FontSize = 11,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        value.Bind(
+            TextBlock.TextProperty,
+            new Binding(nameof(TuningParameter.ValueText)) { Source = p }
+        );
+        var slider = new Slider
+        {
+            Minimum = p.Min,
+            Maximum = p.Max,
+            Margin = new Thickness(0, -6, 0, -2),
+            TickFrequency = p.Step,
+            IsSnapToTickEnabled = p.Step > 0,
+            Focusable = false,
+        };
+        slider.Bind(
+            RangeBase.ValueProperty,
+            new Binding(nameof(TuningParameter.Value)) { Source = p, Mode = BindingMode.TwoWay }
+        );
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        row.Children.Add(label);
+        Grid.SetColumn(value, 1);
+        row.Children.Add(value);
+        return new StackPanel { Children = { row, slider } };
     }
 
     private Grid BuildVideoOptions()
@@ -815,6 +1241,7 @@ public sealed class MainWindow : Window
         {
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
+            MinHeight = 32,
             Margin = new Thickness(0, 2, 0, 0),
         };
         hint.Bind(
@@ -969,30 +1396,6 @@ public sealed class MainWindow : Window
         return text;
     }
 
-    private Grid BuildLabeledValue(string labelKey, string valuePath)
-    {
-        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        label.Bind(TextBlock.TextProperty, LabelBinding(labelKey));
-
-        var value = new TextBlock
-        {
-            FontWeight = FontWeight.Bold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        value.Bind(TextBlock.TextProperty, new Binding(valuePath));
-        value.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("ThemeAccentBrush"));
-
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Margin = new Thickness(0, 2, 0, 0),
-        };
-        grid.Children.Add(label);
-        Grid.SetColumn(value, 1);
-        grid.Children.Add(value);
-        return grid;
-    }
-
     private static Grid BuildToggleRow(string labelKey, string path)
     {
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
@@ -1070,6 +1473,8 @@ public sealed class MainWindow : Window
             return;
 
         _subscribedViewModel = vm;
+        BuildTuningSliders(vm.TuningGroups);
+        ApplyPreviewHidden(vm.HidePreview);
         vm.PropertyChanged += OnViewModelPropertyChanged;
         vm.PreviewFrame += OnPreviewFrame;
         vm.PreviewCleared += OnPreviewCleared;
@@ -1084,6 +1489,8 @@ public sealed class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainWindowViewModel.HidePreview) && ViewModel is { } current)
+            ApplyPreviewHidden(current.HidePreview);
         if (
             e.PropertyName is { } name
             && _activeToggles.TryGetValue(
@@ -1183,6 +1590,28 @@ public sealed class MainWindow : Window
         ViewModel?.CloseHelpCommand.Execute(null);
 
     private void OnHelpCardPressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
+
+    // Offered only while no phone is connected, when pairing is the next thing to do.
+    private Button BuildPairButton()
+    {
+        var pair = SlabButton(LabelBinding(nameof(Labels.PairPhone)), primary: true);
+        pair.HorizontalAlignment = HorizontalAlignment.Stretch;
+        pair.Bind(
+            IsVisibleProperty,
+            new Binding("!" + nameof(MainWindowViewModel.Devices) + ".Count")
+        );
+        pair.Click += OnPairClicked;
+        return pair;
+    }
+
+    private async void OnPairClicked(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } vm)
+            return;
+
+        await new AdbPairingDialog(vm.CreatePairing(), vm.Labels).ShowDialog(this);
+        await vm.RefreshDevicesAsync();
+    }
 
     private async void OnChooseTargetClicked(object? sender, RoutedEventArgs e)
     {

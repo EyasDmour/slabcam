@@ -20,6 +20,7 @@ using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.ViewModels;
 using SlabCam.Views;
+using SlabCam.Vision;
 
 namespace SlabCam;
 
@@ -35,12 +36,13 @@ public sealed class App : Application
         DefineControlStyles();
     }
 
+    // One accent for SlabCam's own controls and Fluent's sliders, switches and checkboxes alike.
+    private static readonly Color Accent = Color.Parse("#7C9CFF");
+
     private void DefineThemeResources()
     {
-        Color accent = Color.Parse("#FFD60A");
-
-        Resources["ThemeAccentColor"] = accent;
-        Resources["ThemeAccentBrush"] = new SolidColorBrush(accent);
+        Resources["ThemeAccentColor"] = Accent;
+        Resources["ThemeAccentBrush"] = new SolidColorBrush(Accent);
         Resources["ThemeAccentForegroundBrush"] = new SolidColorBrush(Color.Parse("#000000"));
         Resources["ThemeBackgroundBrush"] = new SolidColorBrush(Color.Parse("#0e0e10"));
         Resources["ThemeSurfaceBrush"] = new SolidColorBrush(Color.Parse("#141418"));
@@ -55,7 +57,12 @@ public sealed class App : Application
 
     private void DefineControlStyles()
     {
-        Styles.Add(new FluentTheme());
+        Styles.Add(
+            new FluentTheme
+            {
+                Palettes = { [ThemeVariant.Dark] = new ColorPaletteResources { Accent = Accent } },
+            }
+        );
 
         // Shared look for every flat "slab" button.
         Styles.Add(
@@ -160,6 +167,17 @@ public sealed class App : Application
             Setters = { new Setter(Visual.OpacityProperty, 0.92) },
         };
 
+        // The accent fill hides Fluent's own disabled look, so a button that can't act is dimmed.
+        yield return new Style(x =>
+            x.OfType<Button>()
+                .Class("slab")
+                .Class(variant)
+                .PropertyEquals(InputElement.IsEffectivelyEnabledProperty, false)
+        )
+        {
+            Setters = { new Setter(Visual.OpacityProperty, 0.45) },
+        };
+
         if (!includePressed)
             yield break;
 
@@ -196,10 +214,27 @@ public sealed class App : Application
         builder.Services.AddSingleton<IVirtualCameraSetup, PlatformVirtualCameraSetup>();
         builder.Services.AddSingleton<ObamifyEffect>();
         builder.Services.AddSingleton<SpinThatShitEffect>();
-        builder.Services.AddSingleton(sp => new EffectPipeline([
-            sp.GetRequiredService<ObamifyEffect>(),
-            sp.GetRequiredService<SpinThatShitEffect>(),
-        ]));
+        builder.Services.AddSingleton<VisionTracker>();
+        builder.Services.AddSingleton(sp =>
+            VisionEffects.Create(sp.GetRequiredService<VisionTracker>())
+        );
+        builder.Services.AddSingleton(sp =>
+        {
+            VisionEffects vision = sp.GetRequiredService<VisionEffects>();
+            // Drawing effects come before Face Follow so they move with the crop.
+            return new EffectPipeline(
+                [
+                    vision.DealWithIt,
+                    vision.BigHead,
+                    vision.FaceFollow,
+                    sp.GetRequiredService<ObamifyEffect>(),
+                    sp.GetRequiredService<SpinThatShitEffect>(),
+                ],
+                [vision.Slap],
+                sp.GetRequiredService<VisionTracker>(),
+                [vision.Tracking]
+            );
+        });
         builder.Services.AddSingleton(sp => new MainWindowViewModel(
             sp.GetRequiredService<IAdbDiscoveryService>(),
             sp.GetRequiredService<IVirtualCameraSetup>(),
@@ -208,6 +243,7 @@ public sealed class App : Application
             sp.GetRequiredService<ObamifyEffect>(),
             sp.GetRequiredService<Labels>(),
             sink: null,
+            visionEffects: sp.GetRequiredService<VisionEffects>(),
             dispatchToUi: action =>
             {
                 if (Dispatcher.UIThread.CheckAccess())

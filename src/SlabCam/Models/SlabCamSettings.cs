@@ -15,7 +15,10 @@ public sealed record SlabCamSettings(
     bool Torch = false,
     double Zoom = 1.0,
     CropRect? Crop = null,
-    bool CropLockAspect = true
+    bool CropLockAspect = true,
+    Dictionary<string, double>? EffectTuning = null,
+    bool ComputerVision = false,
+    bool HidePreview = false
 )
 {
     /// <summary>Replaces out-of-range values from a hand-edited or older settings file.</summary>

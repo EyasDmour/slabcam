@@ -15,8 +15,12 @@
 
   <ItemGroup>
     <!-- The .dat.zst exclusion keeps the Obamify target from being embedded twice. -->
-    <AvaloniaResource Include="Assets/**" Exclude="Assets/*.dat.zst;Assets/slabcam.ico" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/*.dat.zst" />
     <EmbeddedResource Include="Assets/*.dat.zst" />
+    <EmbeddedResource
+      Include="Vision/Models/*.onnx"
+      LogicalName="SlabCam.Vision.%(Filename)%(Extension)"
+    />
     <InternalsVisibleTo Include="SlabCam.Tests" />
   </ItemGroup>
 
@@ -28,6 +32,8 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
   </ItemGroup>
 </Project>

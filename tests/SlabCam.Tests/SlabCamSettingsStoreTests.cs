@@ -45,6 +45,28 @@ public sealed class SlabCamSettingsStoreTests
     }
 
     [Fact]
+    public void EffectTuningIsSavedAndLoaded()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"slabcam-settings-{Guid.NewGuid():N}");
+        var store = new SlabCamSettingsStore(Path.Combine(directory, "settings.json"));
+
+        try
+        {
+            var tuning = new Dictionary<string, double>
+            {
+                ["slap.minTravel"] = 0.6,
+                ["vision.rate"] = 8,
+            };
+            Assert.True(store.TrySave(new SlabCamSettings(EffectTuning: tuning)));
+            Assert.Equal(tuning, store.Load().EffectTuning);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void MissingOrInvalidSettingsUseDefaults()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"slabcam-settings-{Guid.NewGuid():N}");

@@ -7,6 +7,7 @@ using SlabCam.Services;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
 using SlabCam.ViewModels;
+using SlabCam.Views;
 using Xunit;
 
 namespace SlabCam.Tests;
@@ -33,7 +34,38 @@ public sealed class ViewModelTests
             ListCamerasCalls++;
             return Task.FromResult(CamerasToReturn);
         }
+
+        public Func<IReadOnlyList<MdnsService>> MdnsServices { get; set; } = () => [];
+        public (bool Paired, string Message) PairResult { get; set; } = (true, "");
+        public IReadOnlyList<DeviceInfo> DevicesAfterPairing { get; set; } = [];
+        public List<(string Address, string Secret)> PairCalls { get; } = [];
+        public Action? OnPair { get; set; }
+
+        public Task<IReadOnlyList<MdnsService>> ListMdnsServicesAsync(
+            CancellationToken ct = default
+        ) => Task.FromResult(MdnsServices());
+
+        public Task<(bool Paired, string Message)> PairAsync(
+            string address,
+            string secret,
+            CancellationToken ct = default
+        )
+        {
+            PairCalls.Add((address, secret));
+            OnPair?.Invoke();
+            if (PairResult.Paired)
+                DevicesToReturn = DevicesAfterPairing;
+            return Task.FromResult(PairResult);
+        }
     }
+
+    private static readonly DeviceInfo WirelessPhone = new(
+        "adb-R5CX-AbCdEf._adb-tls-connect._tcp",
+        "device",
+        "Phone",
+        true,
+        "Phone (Wi-Fi)"
+    );
 
     private sealed class FakeVirtualCameraSetup : IVirtualCameraSetup
     {
@@ -316,9 +348,10 @@ public sealed class ViewModelTests
         vm.StreamHeight = 1080;
         vm.LiveFps = 30;
         vm.LiveBandwidthMbps = 15.84;
+        vm.LiveLatencyMs = 103.6;
 
         Assert.Equal(
-            "LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 1.0x · /dev/video2",
+            "LIVE · 1920×1080 · 30 fps · 15.8 Mbps · 104 ms latency · 1.0x · /dev/video2",
             vm.StatusPillText
         );
     }
@@ -581,6 +614,213 @@ public sealed class ViewModelTests
         Assert.Equal(DecoderBackend.Cuda, vm.Decoder);
         Assert.Equal(2.5, vm.Zoom, 3);
 
+        Assert.False(vm.ComputerVision);
         Assert.Equal(initialSettings, vm.CaptureSettings());
+    }
+
+    [Fact]
+    public async Task ScanningTheQrCodePairsAndWaitsForThePhoneToConnect()
+    {
+        var adb = new FakeDiscoveryService { DevicesAfterPairing = [WirelessPhone] };
+        var pairing = new AdbPairingViewModel(adb, new Labels());
+        // Another phone on the network showing its pairing screen must not be paired with.
+        adb.MdnsServices = () =>
+            [
+                new("adb-OTHER-x1", MdnsService.PairingType, "10.0.0.9:40000"),
+                new(pairing.Code.ServiceName, MdnsService.PairingType, "10.0.0.5:37123"),
+            ];
+        bool paired = false;
+        pairing.Paired += () => paired = true;
+
+        await pairing.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(paired);
+        Assert.Equal([("10.0.0.5:37123", pairing.Code.Password)], adb.PairCalls);
+    }
+
+    [Fact]
+    public async Task AFailedPairingRenewsTheCodeAndSaysWhy()
+    {
+        using var stop = new CancellationTokenSource();
+        var adb = new FakeDiscoveryService
+        {
+            PairResult = (false, "Failed: Wrong password or connection was dropped."),
+            OnPair = stop.Cancel,
+        };
+        var pairing = new AdbPairingViewModel(adb, new Labels());
+        AdbPairingCode first = pairing.Code;
+        adb.MdnsServices = () =>
+            [new(first.ServiceName, MdnsService.PairingType, "10.0.0.5:37123")];
+        bool paired = false;
+        pairing.Paired += () => paired = true;
+
+        await pairing.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(paired);
+        Assert.NotEqual(first, pairing.Code);
+        Assert.Contains("Wrong password", pairing.Status);
+    }
+
+    [Fact]
+    public async Task APhoneShowingItsPairingCodeFillsInItsAddress()
+    {
+        using var stop = new CancellationTokenSource();
+        var adb = new FakeDiscoveryService();
+        adb.MdnsServices = () =>
+        {
+            stop.Cancel();
+            return
+            [
+                new("adb-R5CX-AbCdEf", "_adb-tls-connect._tcp", "10.0.0.7:41000"),
+                new("adb-R5CX-GhIjKl", MdnsService.PairingType, "10.0.0.7:39999"),
+            ];
+        };
+        var pairing = new AdbPairingViewModel(adb, new Labels());
+
+        await pairing.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("10.0.0.7:39999", pairing.Address);
+        Assert.Empty(adb.PairCalls);
+    }
+
+    [Fact]
+    public async Task PairingByCodeUsesWhatTheUserTyped()
+    {
+        var adb = new FakeDiscoveryService { DevicesAfterPairing = [WirelessPhone] };
+        var pairing = new AdbPairingViewModel(adb, new Labels());
+        bool paired = false;
+        pairing.Paired += () => paired = true;
+
+        Assert.False(pairing.PairWithCodeCommand.CanExecute(null));
+        (pairing.Address, pairing.PairingCode) = (" 10.0.0.5:41234 ", "123456");
+        await pairing.PairWithCodeCommand.ExecuteAsync(null);
+
+        Assert.True(paired);
+        Assert.Equal([("10.0.0.5:41234", "123456")], adb.PairCalls);
+    }
+
+    [Fact]
+    public void AMissingVisionRuntimeSaysWhatToInstallOnWindows()
+    {
+        var labels = new Labels();
+        // How ONNX Runtime reports its native library failing to load.
+        var error = new TypeInitializationException(
+            "Microsoft.ML.OnnxRuntime.NativeMethods",
+            new DllNotFoundException("Unable to load 'onnxruntime'")
+        );
+
+        Assert.Equal(
+            OperatingSystem.IsWindows()
+                ? labels.VisionNeedsVcRuntime
+                : string.Format(labels.VisionFailed, "Unable to load 'onnxruntime'"),
+            MainWindowViewModel.VisionFailedText(error, labels)
+        );
+    }
+
+    [Fact]
+    public void OnlyChangedTuningIsSavedSoNewDefaultsStillApply()
+    {
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            new EffectPipeline([obamify, spin]),
+            spin,
+            obamify,
+            new Labels(),
+            new NullSink(),
+            autoProbe: false,
+            initialSettings: new SlabCamSettings(
+                EffectTuning: new() { ["slap.minTravel"] = 0.6, ["no.longer.exists"] = 3 }
+            )
+        );
+        TuningParameter[] all = [.. vm.TuningGroups.SelectMany(g => g.Parameters)];
+        TuningParameter travel = all.Single(p => p.Key == "slap.minTravel");
+
+        Assert.Equal(0.6, travel.Value);
+        Assert.Equal(
+            new Dictionary<string, double> { ["slap.minTravel"] = 0.6 },
+            vm.CaptureSettings().EffectTuning
+        );
+
+        travel.Value = travel.Default;
+        Assert.Null(vm.CaptureSettings().EffectTuning);
+        Assert.All(all, p => Assert.Equal(p.Default, p.Value));
+    }
+
+    [Fact]
+    public void HidePreviewIsRememberedAndMovesTheStatusToTheSidebar()
+    {
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            new EffectPipeline([obamify, spin]),
+            spin,
+            obamify,
+            new Labels(),
+            new NullSink(),
+            autoProbe: false,
+            initialSettings: new SlabCamSettings(HidePreview: true)
+        );
+
+        Assert.True(vm.HidePreview);
+        Assert.False(vm.ShowSidebarStatus);
+        vm.IsStreaming = true;
+        Assert.True(vm.ShowSidebarStatus);
+        vm.HidePreview = false;
+        Assert.False(vm.ShowSidebarStatus);
+        Assert.False(vm.CaptureSettings().HidePreview);
+    }
+
+    [Fact]
+    public void ComputerVisionIsOffByDefaultAndSwitchesItsEffectsOff()
+    {
+        var obamify = new ObamifyEffect();
+        var spin = new SpinThatShitEffect();
+        var tracker = new SlabCam.Vision.VisionTracker();
+        var vision = VisionEffects.Create(tracker);
+        using var vm = new MainWindowViewModel(
+            new FakeDiscoveryService(),
+            new FakeVirtualCameraSetup(),
+            new EffectPipeline([obamify, spin]),
+            spin,
+            obamify,
+            new Labels(),
+            new NullSink(),
+            vision,
+            autoProbe: false,
+            initialSettings: new SlabCamSettings(ComputerVision: true)
+        );
+        Assert.True(vm.ComputerVision);
+        Assert.False(new SlabCamSettings().ComputerVision);
+
+        vm.FaceFollow = vm.BigHead = vm.SlapToSpin = vm.ShowTracking = true;
+        vision.DealWithIt.Trigger();
+        Assert.True(vision.FaceFollow.Enabled && vision.Slap.Enabled && vision.Tracking.Enabled);
+
+        vm.ComputerVision = false;
+        Assert.False(vm.FaceFollow || vm.BigHead || vm.SlapToSpin || vm.ShowTracking);
+        Assert.False(vision.FaceFollow.Enabled || vision.BigHead.Enabled || vision.Slap.Enabled);
+        Assert.False(vision.DealWithIt.IsOn);
+        Assert.False(vm.CaptureSettings().ComputerVision);
+    }
+
+    [Theory]
+    [InlineData(1148, 728, false)] // default landscape window
+    [InlineData(848, 548, false)] // landscape above narrow threshold
+    [InlineData(941, 1354, true)] // portrait tile (e.g. 973x1386)
+    [InlineData(1248, 1368, true)] // half-screen 1440p portrait tile
+    [InlineData(760, 668, true)] // narrow landscape
+    [InlineData(0, 0, false)] // unmeasured layout
+    public void ShouldStackLayoutFollowsPortraitAndNarrowBounds(
+        double width,
+        double height,
+        bool expected
+    )
+    {
+        Assert.Equal(expected, MainWindow.ShouldStackLayout(width, height));
     }
 }

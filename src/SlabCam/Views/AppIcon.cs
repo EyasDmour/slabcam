@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 
 namespace SlabCam.Views;
@@ -9,12 +8,15 @@ internal static class AppIcon
 {
     private static WindowIcon? _cached;
 
+    // Windows picks its title bar and taskbar sizes out of the .ico, whose small frames are
+    // drawn for those sizes; shrinking the large PNG would blur the pixel art.
     public static WindowIcon Load()
     {
         if (_cached is not null)
             return _cached;
 
-        using Stream stream = AssetLoader.Open(new Uri("avares://slabcam/Assets/slabcam.png"));
-        return _cached = new WindowIcon(new Bitmap(stream));
+        string file = OperatingSystem.IsWindows() ? "slabcam.ico" : "slabcam.png";
+        using Stream stream = AssetLoader.Open(new Uri($"avares://slabcam/Assets/{file}"));
+        return _cached = new WindowIcon(stream);
     }
 }

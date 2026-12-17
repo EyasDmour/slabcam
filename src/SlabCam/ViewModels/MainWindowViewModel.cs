@@ -10,6 +10,7 @@ using SlabCam.Models;
 using SlabCam.Platform;
 using SlabCam.Sinks;
 using SlabCam.Streaming;
+using SlabCam.Vision;
 
 namespace SlabCam.ViewModels;
 
@@ -28,6 +29,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly EffectPipeline _pipeline;
     private readonly ITriggerableVideoEffect _spinEffect;
     private readonly ObamifyEffect _obamifyEffect;
+    private readonly VisionEffects _vision;
     private readonly StreamSession _session;
     private readonly Labels _labels;
     private readonly Action<Action> _dispatch;
@@ -54,6 +56,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         ObamifyEffect obamifyEffect,
         Labels labels,
         IVideoSink? sink = null,
+        VisionEffects? visionEffects = null,
         Action<Action>? dispatchToUi = null,
         bool autoProbe = true,
         SlabCamSettings? initialSettings = null
@@ -65,6 +68,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _spinEffect = spinEffect;
         _obamifyEffect = obamifyEffect;
         _obamifyEffect.Strength = ObamaStrength;
+        _vision = visionEffects ?? VisionEffects.Create(new VisionTracker());
         _labels = labels;
         _dispatch = dispatchToUi ?? (static a => a());
         _autoProbe = autoProbe;
@@ -75,6 +79,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _session.StreamError += OnSessionError;
         _session.LiveFpsChanged += fps => _dispatch(() => LiveFps = fps);
         _session.LiveBandwidthMbpsChanged += mbps => _dispatch(() => LiveBandwidthMbps = mbps);
+        _session.LiveLatencyMsChanged += ms => _dispatch(() => LiveLatencyMs = ms);
         _session.ZoomSynced += z =>
             _dispatch(() =>
             {
@@ -90,6 +95,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _spinEffect.ActiveChanged += active => _dispatch(() => IsSpinning = active);
         _obamifyEffect.ActiveChanged += active => _dispatch(() => IsObamified = active);
+        _vision.DealWithIt.ActiveChanged += active => _dispatch(() => IsDealingWithIt = active);
+        _vision.Slap.Slapped += _spinEffect.Trigger;
+        _vision.Tracker.Failed += error =>
+            _dispatch(() => ErrorText = VisionFailedText(error, _labels));
 
         ApplyInitialSettings(initialSettings ?? new SlabCamSettings());
         VirtualDevice = _virtualSetup.FindVirtualDevice();
@@ -123,16 +132,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(IsStreamingOrStarting),
+        nameof(ShowSidebarStatus),
         nameof(StreamButtonText),
         nameof(ShowCropOverlay),
         nameof(StatusPillText)
     )]
-    [NotifyCanExecuteChangedFor(nameof(SpinThatShitCommand), nameof(ToggleObamifyCommand))]
+    [NotifyCanExecuteChangedFor(
+        nameof(SpinThatShitCommand),
+        nameof(ToggleObamifyCommand),
+        nameof(DealWithItCommand)
+    )]
     public partial bool IsStreaming { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(IsStreamingOrStarting),
+        nameof(ShowSidebarStatus),
         nameof(StreamButtonText),
         nameof(ViewfinderTitle),
         nameof(StatusPillText)
@@ -162,6 +177,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusPillText))]
     public partial double LiveBandwidthMbps { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusPillText))]
+    public partial double LiveLatencyMs { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
@@ -258,6 +277,82 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool ShowFunEffects { get; set; }
+
+    /// <summary>Hides the preview pane and stops making preview frames, to save CPU.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowSidebarStatus))]
+    public partial bool HidePreview { get; set; }
+
+    partial void OnHidePreviewChanged(bool value) => _session.PreviewEnabled = !value;
+
+    /// <summary>With the preview hidden, the sidebar shows the stream status instead.</summary>
+    public bool ShowSidebarStatus => HidePreview && IsStreamingOrStarting;
+
+    /// <summary>Master switch for the face- and hand-tracking effects; off, the tracker never runs.</summary>
+    [ObservableProperty]
+    public partial bool ComputerVision { get; set; }
+
+    partial void OnComputerVisionChanged(bool value)
+    {
+        if (value)
+            return;
+        (FaceFollow, BigHead, SlapToSpin, ShowTracking, ShowTuning) = (
+            false,
+            false,
+            false,
+            false,
+            false
+        );
+        // Glasses that are on lift away rather than vanishing.
+        if (_vision.DealWithIt.IsOn)
+            _vision.DealWithIt.Trigger();
+        _vision.Tracker.Unload();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DealWithItButtonText), nameof(ShowCropOverlay))]
+    public partial bool IsDealingWithIt { get; set; }
+
+    public string DealWithItButtonText =>
+        IsDealingWithIt ? _labels.TakeGlassesOff : _labels.DealWithIt;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCropOverlay))]
+    public partial bool FaceFollow { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCropOverlay))]
+    public partial bool BigHead { get; set; }
+
+    [ObservableProperty]
+    public partial bool SlapToSpin { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCropOverlay))]
+    public partial bool ShowTracking { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowTuning { get; set; }
+
+    public IReadOnlyList<TuningGroup> TuningGroups => _vision.Tuning;
+
+    partial void OnFaceFollowChanged(bool value) => _vision.FaceFollow.Enabled = value;
+
+    partial void OnBigHeadChanged(bool value) => _vision.BigHead.Enabled = value;
+
+    partial void OnSlapToSpinChanged(bool value) => _vision.Slap.Enabled = value;
+
+    partial void OnShowTrackingChanged(bool value) => _vision.Tracking.Enabled = value;
+
+    // The runtime's own error is wrapped in a type initializer failure that says nothing useful.
+    // On Windows a missing runtime almost always means the Visual C++ runtime isn't installed.
+    internal static string VisionFailedText(Exception error, Labels labels)
+    {
+        Exception cause = error.GetBaseException();
+        return OperatingSystem.IsWindows() && cause is DllNotFoundException
+            ? labels.VisionNeedsVcRuntime
+            : string.Format(labels.VisionFailed, cause.Message);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLandscape))]
@@ -403,7 +498,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
     public bool HasUltrawide => ZoomMin < 0.98;
     public bool HasTelephoto => SelectedCameraFacing == "back" && ZoomMax >= 4.9;
-    public bool ShowCropOverlay => IsStreaming && HasFrame && !IsSpinning && !IsObamified;
+
+    // Effects that change the preview would leave the crop handles pointing at the wrong place.
+    public bool ShowCropOverlay =>
+        IsStreaming
+        && HasFrame
+        && !IsSpinning
+        && !IsObamified
+        && !IsDealingWithIt
+        && !FaceFollow
+        && !BigHead
+        && !ShowTracking;
     public string ObamifyButtonText => IsObamified ? _labels.UnObamify : _labels.Obamify;
 
     public bool IsLandscape => !Portrait;
@@ -428,7 +533,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string StatusPillText =>
         IsStreaming
-            ? $"LIVE · {StreamWidth}×{StreamHeight} · {LiveFps.ToString("F0", CultureInfo.InvariantCulture)} fps · {FormatBandwidth(LiveBandwidthMbps)} · {Zoom.ToString("F1", CultureInfo.InvariantCulture)}x · {VirtualDevice}"
+            ? $"LIVE · {StreamWidth}×{StreamHeight} · {LiveFps.ToString("F0", CultureInfo.InvariantCulture)} fps · {FormatBandwidth(LiveBandwidthMbps)} · {LiveLatencyMs.ToString("F0", CultureInfo.InvariantCulture)} ms latency · {Zoom.ToString("F1", CultureInfo.InvariantCulture)}x · {VirtualDevice}"
             : _labels.Starting;
 
     internal static string FormatBandwidth(double mbps)
@@ -496,8 +601,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Torch,
             Zoom,
             _crop,
-            CropLockAspect
+            CropLockAspect,
+            ChangedTuning(),
+            ComputerVision,
+            HidePreview
         );
+
+    // Only values the user changed are saved, so a later change to a default still reaches them.
+    private Dictionary<string, double>? ChangedTuning()
+    {
+        Dictionary<string, double> changed = TuningGroups
+            .SelectMany(g => g.Parameters)
+            .Where(p => p.Value != p.Default)
+            .ToDictionary(p => p.Key, p => p.Value);
+        return changed.Count > 0 ? changed : null;
+    }
 
     private void ApplyInitialSettings(SlabCamSettings settings)
     {
@@ -518,6 +636,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Zoom = settings.Zoom;
             _crop = settings.Crop ?? CropRect.FullFrame;
             CropLockAspect = settings.CropLockAspect;
+            ComputerVision = settings.ComputerVision;
+            HidePreview = settings.HidePreview;
+            foreach (TuningParameter p in TuningGroups.SelectMany(g => g.Parameters))
+            {
+                if (settings.EffectTuning?.TryGetValue(p.Key, out double value) == true)
+                    p.Value = value;
+            }
         }
         finally
         {
@@ -581,7 +706,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BitrateMbps,
             SelectedDevice?.IsWireless ?? false
         );
-        int orient = Portrait ? (SelectedCameraFacing == "front" ? 270 : 90) : 0;
+        string orient = VideoPresets.BuildCaptureOrientation(
+            Portrait,
+            SelectedCameraFacing,
+            Mirror,
+            Flip180
+        );
         var config = new StreamConfig(
             Serial: serial,
             ScrcpyVersion: _scrcpyVersion,
@@ -609,22 +739,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task StopStreamAsync(bool keepOutputOpen = false)
     {
         CancelRestartDebounce();
-        if (_session.IsRunning)
-        {
-            await _session.StopAsync(keepOutputOpen);
-            return;
-        }
+        await _session.StopAsync(keepOutputOpen);
 
         // Not running: release a device a settings restart held open but never resumed.
-        if (!keepOutputOpen)
+        if (!keepOutputOpen && !_session.IsRunning)
             _session.ReleaseOutput();
 
-        if (IsStarting || IsStreaming)
+        if (!_session.IsRunning && (IsStarting || IsStreaming))
         {
             IsStarting = false;
             IsStreaming = false;
         }
     }
+
+    public AdbPairingViewModel CreatePairing() => new(_discovery, _labels);
 
     [RelayCommand]
     public async Task RefreshDevicesAsync()
@@ -748,6 +876,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private bool CanToggleObamify() => IsStreaming;
 
+    [RelayCommand(CanExecute = nameof(CanDealWithIt))]
+    public void DealWithIt() => _vision.DealWithIt.Trigger();
+
+    private bool CanDealWithIt() => IsStreaming;
+
     [RelayCommand]
     public void TogglePortrait() => Portrait = !Portrait;
 
@@ -824,9 +957,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _session.SetTorch(value);
     }
 
-    partial void OnMirrorChanged(bool value) => PushLiveTransform();
+    partial void OnMirrorChanged(bool value) => ScheduleRestartIfStreaming();
 
-    partial void OnFlip180Changed(bool value) => PushLiveTransform();
+    partial void OnFlip180Changed(bool value) => ScheduleRestartIfStreaming();
 
     partial void OnPortraitChanged(bool value) => ScheduleRestartIfStreaming();
 
@@ -1127,8 +1260,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _session.SetTargetZoom(clamped);
     }
 
-    private void PushLiveTransform() =>
-        _session.UpdateLiveTransform(new FrameTransform(_crop, Mirror, Flip180));
+    private void PushLiveTransform() => _session.UpdateLiveTransform(new FrameTransform(_crop));
 
     private void ScheduleRestartIfStreaming([CallerMemberName] string? caller = null)
     {
@@ -1145,10 +1277,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 await Task.Delay(250, cts.Token);
                 _dispatch(async () =>
                 {
-                    if (!cts.IsCancellationRequested && IsStreamingOrStarting)
+                    try
                     {
-                        _pendingRestart = true;
-                        await StopStreamAsync(keepOutputOpen: true);
+                        if (!cts.IsCancellationRequested && IsStreamingOrStarting)
+                        {
+                            _pendingRestart = true;
+                            await StopStreamAsync(keepOutputOpen: true);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorText = ex.Message;
                     }
                 });
             }
@@ -1168,21 +1307,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnSessionStopped() =>
         _dispatch(async () =>
         {
-            IsStarting = false;
-            IsStreaming = false;
-            StreamWidth = 0;
-            StreamHeight = 0;
-            LiveFps = 0.0;
-            LiveBandwidthMbps = 0.0;
-            IsSpinning = false;
-            IsObamified = false;
-            HasFrame = false;
-            PreviewCleared?.Invoke();
-
-            if (_pendingRestart)
+            try
             {
-                _pendingRestart = false;
-                await StartStreamAsync();
+                IsStarting = false;
+                IsStreaming = false;
+                StreamWidth = 0;
+                StreamHeight = 0;
+                LiveFps = 0.0;
+                LiveBandwidthMbps = 0.0;
+                LiveLatencyMs = 0.0;
+                IsSpinning = false;
+                IsObamified = false;
+                IsDealingWithIt = false;
+                HasFrame = false;
+                PreviewCleared?.Invoke();
+
+                if (_pendingRestart)
+                {
+                    _pendingRestart = false;
+                    await _session.StopAsync(keepOutputOpen: true);
+                    await StartStreamAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorText = ex.Message;
             }
         });
 
