@@ -11,6 +11,14 @@ public interface IAdbDiscoveryService
     Task<string> GetScrcpyVersionAsync(CancellationToken ct = default);
     Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<CameraInfo>> ListCamerasAsync(string serial, CancellationToken ct = default);
+    Task<IReadOnlyList<MdnsService>> ListMdnsServicesAsync(CancellationToken ct = default);
+
+    /// <summary>Pairs with a phone's pairing service; adb then connects to it by itself.</summary>
+    Task<(bool Paired, string Message)> PairAsync(
+        string address,
+        string secret,
+        CancellationToken ct = default
+    );
 }
 
 public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
@@ -23,6 +31,16 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
 
     [GeneratedRegex(@"--camera-id=([^\s]+)\s+\(([^,]+),\s*([0-9]+x[0-9]+)([^)]*)\)")]
     private static partial Regex CameraRegex();
+
+    // "<instance>  <type>  <ip:port>"; instance names may contain spaces, types never do.
+    [GeneratedRegex(
+        @"^(?<name>\S.*?)\s+(?<type>_adb[\w-]*\._tcp)\.?\s+(?<address>\S+)\s*$",
+        RegexOptions.Multiline
+    )]
+    private static partial Regex MdnsServiceRegex();
+
+    [GeneratedRegex(@"^(?:error|failed):\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex AdbErrorPrefixRegex();
 
     [GeneratedRegex(@"zoom-range=\[([0-9.]+),\s*([0-9.]+)\]")]
     private static partial Regex ZoomRangeRegex();
@@ -116,6 +134,61 @@ public sealed partial class AdbDiscoveryService : IAdbDiscoveryService
             $"scrcpy --list-camera-sizes ({serial}) found {cameras.Count} camera(s), {totalSizes} size(s), {totalHs} high-speed mode(s) in {Stopwatch.GetElapsedTime(t0).TotalMilliseconds:F0}ms"
         );
         return cameras;
+    }
+
+    public async Task<IReadOnlyList<MdnsService>> ListMdnsServicesAsync(
+        CancellationToken ct = default
+    ) => ParseMdnsServices(await RunAdbAsync(["mdns", "services"], TimeSpan.FromSeconds(5), ct));
+
+    public async Task<(bool Paired, string Message)> PairAsync(
+        string address,
+        string secret,
+        CancellationToken ct = default
+    ) =>
+        ParsePairOutput(await RunAdbAsync(["pair", address, secret], TimeSpan.FromSeconds(30), ct));
+
+    /// <summary>Whether <c>adb pair</c> succeeded, and its last line without adb's error prefix.</summary>
+    public static (bool Paired, string Message) ParsePairOutput(string output)
+    {
+        string lastLine = output
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault()
+            ?? string.Empty;
+        return (
+            output.Contains("Successfully paired", StringComparison.Ordinal),
+            AdbErrorPrefixRegex().Replace(lastLine, string.Empty).TrimEnd('.')
+        );
+    }
+
+    public static IReadOnlyList<MdnsService> ParseMdnsServices(string output) =>
+        [
+            .. MdnsServiceRegex()
+                .Matches(output)
+                .Select(m => new MdnsService(
+                    m.Groups["name"].Value,
+                    m.Groups["type"].Value,
+                    m.Groups["address"].Value
+                )),
+        ];
+
+    // A timeout reads as no output: the phone didn't answer.
+    private static async Task<string> RunAdbAsync(
+        string[] args,
+        TimeSpan timeout,
+        CancellationToken ct
+    )
+    {
+        string adbBin = ToolPaths.FindBundledTool("adb");
+        if (string.IsNullOrEmpty(adbBin))
+            throw new FileNotFoundException("Missing required tool: adb");
+        try
+        {
+            return await RunCommandCaptureAsync(adbBin, args, timeout, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return string.Empty;
+        }
     }
 
     public static IReadOnlyList<DeviceInfo> ParseDevicesOutput(
