@@ -57,6 +57,7 @@ public sealed partial class V4l2VideoSink : IVideoSink
     private byte[] _letterboxFrame = [];
     private byte[] _scaledFrame = [];
     private Task<bool>? _consumerCheck;
+    private Task? _pipeWireCamera;
     private long _nextConsumerCheckTick;
 
     public bool IsOpen => _fd >= 0;
@@ -151,7 +152,11 @@ public sealed partial class V4l2VideoSink : IVideoSink
     /// </summary>
     public SinkOpenResult Open(string devicePath, int width, int height, double fps)
     {
-        Close();
+        // Reopening the same device keeps its PipeWire camera, so apps using it aren't cut off.
+        if (devicePath == DevicePath)
+            CloseDevice();
+        else
+            Close();
         var requested = new FrameDimensions(width, height);
         if (!requested.IsValid)
             return new SinkOpenError($"Invalid video dimensions: {width}x{height}");
@@ -170,15 +175,33 @@ public sealed partial class V4l2VideoSink : IVideoSink
         if (_fd < 0 || yuv420.Length < _sourceDims.Yuv420Length)
             return false;
 
-        if (_deviceDims == _sourceDims)
-            return WriteWholeFrame(yuv420[.._sourceDims.Yuv420Length]);
-
-        bool ok = WriteWholeFrame(Letterbox(yuv420));
-        RenegotiateWhenConsumersLeave();
+        bool letterboxed = _deviceDims != _sourceDims;
+        bool ok = letterboxed
+            ? WriteWholeFrame(Letterbox(yuv420))
+            : WriteWholeFrame(yuv420[.._sourceDims.Yuv420Length]);
+        // Only now does the device read as a camera, so only now can PipeWire list it.
+        if (ok && _pipeWireCamera is null)
+        {
+            string device = DevicePath;
+            _pipeWireCamera = Task.Run(() => PipeWireCamera.Add(device));
+        }
+        if (letterboxed)
+            RenegotiateWhenConsumersLeave();
         return ok;
     }
 
     public void Close()
+    {
+        if (_pipeWireCamera is { } camera)
+        {
+            _pipeWireCamera = null;
+            camera.Wait();
+            PipeWireCamera.Remove(DevicePath);
+        }
+        CloseDevice();
+    }
+
+    private void CloseDevice()
     {
         if (_fd >= 0)
         {
@@ -237,7 +260,14 @@ public sealed partial class V4l2VideoSink : IVideoSink
         _fd = fd;
         _deviceDims = negotiated;
         if (negotiated != requested)
+        {
             PrepareLetterbox(requested, negotiated);
+        }
+        else
+        {
+            _letterboxFrame = [];
+            _scaledFrame = [];
+        }
         TraceFormatNegotiated(devicePath, requested, negotiated);
         return new SinkOpened();
     }
